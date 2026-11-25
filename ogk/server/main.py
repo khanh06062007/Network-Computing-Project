@@ -4,6 +4,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from fastapi import FastAPI
 from sqlalchemy.orm import sessionmaker
 
+from ogk.server import models  # noqa: F401  (đăng ký bảng vào Base.metadata)
 from ogk.server.config import Settings
 from ogk.server.db import Base, make_engine
 
