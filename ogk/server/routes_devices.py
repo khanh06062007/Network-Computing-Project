@@ -1,16 +1,19 @@
 import hmac
 import secrets
 from datetime import timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ogk.server import audit, clock
 from ogk.server.db import get_db
 from ogk.server.deps import (ACCESS_TTL, client_ip, current_device, get_owned_child, get_owned_device,
                              issue_access_token, require_csrf)
-from ogk.server.models import Child, Device, EnrollCode, Parent
+from ogk.server.models import Child, Command, Device, EnrollCode, Parent
+from ogk.server.routes_policy import latest
 from ogk.server.security import new_token, sha256_hex
 
 router = APIRouter(tags=["devices"])
@@ -27,6 +30,25 @@ class EnrollIn(BaseModel):
 class RefreshIn(BaseModel):
     device_id: int
     refresh_token: str = Field(max_length=200)
+
+
+class HeartbeatIn(BaseModel):
+    policy_version: int = Field(ge=0)
+    quota_used_sec: int = Field(ge=0, le=86400)
+    status: Literal["active", "idle", "locked"]
+
+
+class CommandIn(BaseModel):
+    kind: Literal["lock", "unlock", "add_time"]
+    arg: int = 0
+
+    @model_validator(mode="after")
+    def _arg(self):
+        if self.kind == "add_time" and not 1 <= self.arg <= 240:
+            raise ValueError("add_time cần arg 1..240 phút")
+        if self.kind != "add_time" and self.arg != 0:
+            raise ValueError("lock/unlock không nhận arg")
+        return self
 
 
 def _tokens(request: Request, device: Device, refresh: str) -> dict:
@@ -92,3 +114,29 @@ def revoke_device(device_id: int, request: Request, parent: Parent = Depends(req
     audit.record(db, action="device_revoked", ip=client_ip(request), parent_id=parent.id, child_id=device.child_id,
                  old={"device_id": device.id})
     db.commit()
+
+
+@router.post("/heartbeat")
+def heartbeat(body: HeartbeatIn, device: Device = Depends(current_device), db: Session = Depends(get_db)):
+    device.policy_version, device.quota_used_sec = body.policy_version, body.quota_used_sec
+    now = clock.now()
+    pending = list(db.scalars(select(Command).where(Command.device_id == device.id, Command.delivered_at.is_(None))
+                              .order_by(Command.id)))
+    for c in pending:
+        c.delivered_at = now
+    db.commit()
+    return {"policy_version": latest(db, device.child_id).version,
+            "commands": [{"id": c.id, "kind": c.kind, "arg": c.arg} for c in pending],
+            "server_time": now}
+
+
+@router.post("/devices/{device_id}/commands", status_code=201)
+def send_command(device_id: int, body: CommandIn, request: Request, parent: Parent = Depends(require_csrf),
+                 db: Session = Depends(get_db)):
+    device = get_owned_device(db, parent, device_id)
+    cmd = Command(device_id=device.id, kind=body.kind, arg=body.arg)
+    db.add(cmd)
+    audit.record(db, action=f"command_{body.kind}", ip=client_ip(request), parent_id=parent.id,
+                 child_id=device.child_id, new={"device_id": device.id, "arg": body.arg})
+    db.commit()
+    return {"id": cmd.id}
