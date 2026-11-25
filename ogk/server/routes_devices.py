@@ -1,11 +1,10 @@
-import hmac
 import secrets
 from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from ogk.server import audit, clock
@@ -72,13 +71,15 @@ def create_enroll_code(child_id: int, request: Request, parent: Parent = Depends
 def enroll(body: EnrollIn, request: Request, db: Session = Depends(get_db)):
     if not request.app.state.enroll_limiter.hit(client_ip(request)):
         raise HTTPException(429, "Thử quá nhiều lần, vui lòng đợi")
-    code = db.get(EnrollCode, body.code.strip().upper())
-    if code is None or code.used_at is not None or code.expires_at <= clock.now():
+    refresh, now, norm = new_token(), clock.now(), body.code.strip().upper()
+    # giành mã nguyên tử: hai request cùng mã thì chỉ một request cập nhật được
+    claimed = db.execute(update(EnrollCode).where(EnrollCode.code == norm, EnrollCode.used_at.is_(None),
+                                                  EnrollCode.expires_at > now).values(used_at=now))
+    if claimed.rowcount != 1:
         raise HTTPException(400, "Mã ghép không hợp lệ hoặc đã hết hạn")
-    refresh = new_token()
+    code = db.get(EnrollCode, norm)
     device = Device(child_id=code.child_id, fingerprint_hash=sha256_hex(body.fingerprint),
                     refresh_hash=sha256_hex(refresh))
-    code.used_at = clock.now()
     db.add(device)
     db.flush()
     # Điểm ghi nhận sự đồng ý của phụ huynh (Nghị định 13/2023): mã do phụ huynh tạo, thiết bị dùng mã.
@@ -91,13 +92,15 @@ def enroll(body: EnrollIn, request: Request, db: Session = Depends(get_db)):
 
 @router.post("/token/refresh")
 def refresh_token(body: RefreshIn, request: Request, db: Session = Depends(get_db)):
-    device = db.get(Device, body.device_id)
-    if (device is None or device.revoked_at is not None
-            or not hmac.compare_digest(device.refresh_hash, sha256_hex(body.refresh_token))):
-        raise HTTPException(401, "Refresh token không hợp lệ")
     refresh = new_token()
-    device.refresh_hash = sha256_hex(refresh)
+    # xoay vòng có điều kiện: hai lần refresh cùng token thì chỉ một lần thắng
+    rotated = db.execute(update(Device).where(Device.id == body.device_id, Device.revoked_at.is_(None),
+                                              Device.refresh_hash == sha256_hex(body.refresh_token))
+                         .values(refresh_hash=sha256_hex(refresh)))
+    if rotated.rowcount != 1:
+        raise HTTPException(401, "Refresh token không hợp lệ")
     db.commit()
+    device = db.get(Device, body.device_id)
     return _tokens(request, device, refresh)
 
 

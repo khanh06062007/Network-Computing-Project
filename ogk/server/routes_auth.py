@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from ogk.server import audit, clock
@@ -16,11 +16,13 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 SESSION_HOURS = 12
 MAX_FAILURES = 5
 LOCK_MINUTES = 15
+# Băm giả để email không tồn tại tốn cùng thời gian như email có thật (chống dò tài khoản qua thời gian)
+_DUMMY_HASH = hash_password("khong-phai-mat-khau-that")
 
 
 class Credentials(BaseModel):
     email: str = Field(pattern=r"^\s*[^@\s]+@[^@\s]+\.[^@\s]+\s*$", max_length=254)
-    password: str
+    password: str = Field(max_length=256)
 
     @field_validator("email")
     @classmethod
@@ -57,11 +59,14 @@ def login(body: Credentials, request: Request, response: Response, db: Session =
     p = db.scalar(select(Parent).where(Parent.email == body.email))
     if p is not None and p.locked_until and p.locked_until > now:
         raise HTTPException(423, "Tài khoản tạm khóa 15 phút do nhập sai nhiều lần")
-    if p is None or not verify_password(body.password, p.password_hash):
+    if not verify_password(body.password, p.password_hash if p else _DUMMY_HASH) or p is None:
         if p is not None:
-            p.failed_logins += 1
-            if p.failed_logins >= MAX_FAILURES:
-                p.locked_until, p.failed_logins = now + timedelta(minutes=LOCK_MINUTES), 0
+            # tăng nguyên tử trong CSDL: các lần sai song song không ghi đè lẫn nhau
+            n = db.scalar(update(Parent).where(Parent.id == p.id)
+                          .values(failed_logins=Parent.failed_logins + 1).returning(Parent.failed_logins))
+            if n >= MAX_FAILURES:
+                db.execute(update(Parent).where(Parent.id == p.id)
+                           .values(locked_until=now + timedelta(minutes=LOCK_MINUTES), failed_logins=0))
         audit.record(db, action="login_failed", ip=ip, parent_id=p.id if p else None)
         db.commit()
         raise HTTPException(401, "Email hoặc mật khẩu không đúng")
