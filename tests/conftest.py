@@ -60,6 +60,22 @@ def make_child(client, csrf, name="Bé An", birth_year=2017) -> int:
     return r.json()["id"]
 
 
+def new_code(client, csrf, child_id) -> str:
+    r = client.post(f"/children/{child_id}/enroll-codes", headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 201, r.text
+    return r.json()["code"]
+
+
+def enroll_device(client, csrf, child_id, fingerprint="PC-1") -> dict:
+    r = client.post("/enroll", json={"code": new_code(client, csrf, child_id), "fingerprint": fingerprint})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def dev_headers(tokens: dict) -> dict:
+    return {"Authorization": f"Bearer {tokens['access_token']}"}
+
+
 class FrozenClock:
     def __init__(self):
         self.value = datetime(2026, 11, 25, 1, 0, tzinfo=timezone.utc)

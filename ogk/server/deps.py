@@ -1,4 +1,7 @@
 import hmac
+from datetime import timedelta
+
+import jwt
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import select
@@ -6,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from ogk.server import clock
 from ogk.server.db import get_db
-from ogk.server.models import Child, Parent, WebSession
+from ogk.server.config import Settings
+from ogk.server.models import Child, Device, Parent, WebSession
 from ogk.server.security import sha256_hex
 
 SESSION_COOKIE = "ogk_session"
@@ -43,3 +47,39 @@ def get_owned_child(db: Session, parent: Parent, child_id: int) -> Child:
     if child is None:
         raise HTTPException(404, "Không tìm thấy")
     return child
+
+
+ACCESS_TTL = timedelta(minutes=15)
+
+
+def issue_access_token(settings: Settings, device: Device) -> str:
+    exp = clock.now() + ACCESS_TTL
+    payload = {"sub": str(device.id), "child_id": device.child_id, "role": "device", "exp": int(exp.timestamp())}
+    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+
+
+def current_device(request: Request, db: Session = Depends(get_db)) -> Device:
+    auth = request.headers.get("Authorization", "")
+    if not auth.startswith("Bearer "):
+        raise HTTPException(401, "Thiếu token thiết bị")
+    try:
+        # exp tự so với clock.now() để test giả lập được thời gian
+        claims = jwt.decode(auth[7:], request.app.state.settings.jwt_secret, algorithms=["HS256"],
+                            options={"verify_exp": False, "require": ["exp", "sub"]})
+    except jwt.PyJWTError:
+        raise HTTPException(401, "Token không hợp lệ")
+    if claims.get("role") != "device" or claims["exp"] <= clock.now().timestamp():
+        raise HTTPException(401, "Token hết hạn")
+    device = db.get(Device, int(claims["sub"]))
+    if device is None or device.revoked_at is not None:
+        raise HTTPException(401, "Thiết bị đã bị gỡ")
+    device.last_seen = clock.now()
+    db.commit()
+    return device
+
+
+def get_owned_device(db: Session, parent: Parent, device_id: int) -> Device:
+    device = db.scalar(select(Device).join(Child).where(Device.id == device_id, Child.parent_id == parent.id))
+    if device is None:
+        raise HTTPException(404, "Không tìm thấy")
+    return device
