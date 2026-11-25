@@ -10,6 +10,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from pydantic import BaseModel, Field, field_validator
 
 CATEGORIES = ("education", "entertainment", "social", "games", "inappropriate", "uncategorized")
+# Lược đồ sự kiện F3 + clock_tamper (chống chỉnh đồng hồ, F1) — xem roadmap
+EVENT_TYPES = frozenset({
+    "app_start", "app_stop", "domain_query", "blocked_app", "blocked_domain",
+    "quota_warning", "locked", "unlock_request", "override_granted", "clock_tamper",
+})
 Category = Literal["education", "entertainment", "social", "games", "inappropriate", "uncategorized"]
 
 
