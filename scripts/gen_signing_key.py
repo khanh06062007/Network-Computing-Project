@@ -8,6 +8,7 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+sys.stdout.reconfigure(encoding="utf-8")
 out = Path(sys.argv[1])
 out.parent.mkdir(parents=True, exist_ok=True)
 key = Ed25519PrivateKey.generate()
