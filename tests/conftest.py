@@ -37,6 +37,17 @@ def client(app):
     return TestClient(app, base_url="https://testserver")
 
 
+PASSWORD = "matkhau-du-dai"
+
+
+def login(client, email="ba@example.com", password=PASSWORD) -> str:
+    """Đăng ký (nếu chưa có) + đăng nhập; trả CSRF token. Cookie phiên nằm trong client."""
+    client.post("/auth/register", json={"email": email, "password": password})
+    r = client.post("/auth/login", json={"email": email, "password": password})
+    assert r.status_code == 200, r.text
+    return r.json()["csrf_token"]
+
+
 class FrozenClock:
     def __init__(self):
         self.value = datetime(2026, 11, 25, 1, 0, tzinfo=timezone.utc)
