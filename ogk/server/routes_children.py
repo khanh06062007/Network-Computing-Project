@@ -3,10 +3,12 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ogk.common.policy import default_policy_body
 from ogk.server import audit, clock
 from ogk.server.db import get_db
 from ogk.server.deps import client_ip, current_parent, get_owned_child, require_csrf
 from ogk.server.models import AuditLog, Child, Parent
+from ogk.server.routes_policy import publish_policy
 
 router = APIRouter(prefix="/children", tags=["children"])
 
@@ -33,6 +35,7 @@ def create_child(body: ChildIn, request: Request, parent: Parent = Depends(requi
     child = Child(parent_id=parent.id, name=body.name, birth_year=body.birth_year)
     db.add(child)
     db.flush()
+    publish_policy(db, child, default_policy_body(), request.app.state.signing_key)
     audit.record(db, action="child_created", ip=client_ip(request), parent_id=parent.id, child_id=child.id,
                  new=_out(child))
     db.commit()
