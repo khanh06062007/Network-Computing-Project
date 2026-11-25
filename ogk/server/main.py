@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from sqlalchemy.orm import sessionmaker
 
 from ogk.server import models  # noqa: F401  (đăng ký bảng vào Base.metadata)
-from ogk.server import routes_auth
+from ogk.server import routes_auth, routes_children
 from ogk.server.config import Settings
 from ogk.server.db import Base, make_engine
 from ogk.server.ratelimit import RateLimiter
@@ -21,6 +21,7 @@ def create_app(settings: Settings) -> FastAPI:
     app.state.login_limiter = RateLimiter(20, 60)
     app.state.enroll_limiter = RateLimiter(10, 60)
     app.include_router(routes_auth.router)
+    app.include_router(routes_children.router)
 
     @app.get("/health")
     def health():

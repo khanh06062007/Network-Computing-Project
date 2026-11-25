@@ -48,6 +48,18 @@ def login(client, email="ba@example.com", password=PASSWORD) -> str:
     return r.json()["csrf_token"]
 
 
+def as_parent(client, email) -> str:
+    """Bỏ phiên hiện tại, đăng nhập bằng phụ huynh khác; trả CSRF."""
+    client.cookies.clear()
+    return login(client, email=email)
+
+
+def make_child(client, csrf, name="Bé An", birth_year=2017) -> int:
+    r = client.post("/children", json={"name": name, "birth_year": birth_year}, headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
 class FrozenClock:
     def __init__(self):
         self.value = datetime(2026, 11, 25, 1, 0, tzinfo=timezone.utc)

@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from ogk.server import clock
 from ogk.server.db import get_db
-from ogk.server.models import Parent, WebSession
+from ogk.server.models import Child, Parent, WebSession
 from ogk.server.security import sha256_hex
 
 SESSION_COOKIE = "ogk_session"
@@ -35,3 +35,11 @@ async def require_csrf(request: Request, parent: Parent = Depends(current_parent
     if not sent or not hmac.compare_digest(str(sent), request.state.web_session.csrf_token):
         raise HTTPException(403, "CSRF token không hợp lệ")
     return parent
+
+
+def get_owned_child(db: Session, parent: Parent, child_id: int) -> Child:
+    """Chống IDOR: quyền sở hữu kiểm tra ngay trong câu truy vấn."""
+    child = db.scalar(select(Child).where(Child.id == child_id, Child.parent_id == parent.id))
+    if child is None:
+        raise HTTPException(404, "Không tìm thấy")
+    return child
