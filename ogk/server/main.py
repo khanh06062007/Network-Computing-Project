@@ -1,3 +1,4 @@
+import logging
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -14,6 +15,7 @@ from ogk.server.db import Base, make_engine
 from ogk.server.ratelimit import RateLimiter
 
 _PURGE_INTERVAL_SEC = 86400
+log = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -29,8 +31,11 @@ def create_app(settings: Settings) -> FastAPI:
 
         def _loop():
             while not stop.wait(_PURGE_INTERVAL_SEC):
-                with app.state.sessionmaker() as s:
-                    retention.purge(s, clock.now())
+                try:
+                    with app.state.sessionmaker() as s:
+                        retention.purge(s, clock.now())
+                except Exception:
+                    log.exception("Lỗi dọn dữ liệu 90 ngày")
 
         t = threading.Thread(target=_loop, daemon=True, name="ogk-retention")
         t.start()

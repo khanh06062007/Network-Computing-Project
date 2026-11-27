@@ -1,6 +1,8 @@
 """Logic thuần (không phụ thuộc GUI) và bộ điều khiển đồng bộ IPC cho tray UI."""
+import json
 import logging
 import threading
+import time
 from collections.abc import Callable
 from typing import Literal
 
@@ -9,17 +11,26 @@ import httpx
 log = logging.getLogger("ogk.tray")
 
 STARTUP_NOTICE_TEXT = "OGK đang hỗ trợ con dùng máy..."
+BLOCK_COOLDOWN_SEC = 60.0
 
 _ACTION_LABELS = {
     "policy_updated": "📝 Phụ huynh đã cập nhật quy tắc sử dụng",
     "policy_update": "📝 Phụ huynh đã cập nhật quy tắc sử dụng",
+    "command_add_time": "⏰ Phụ huynh đã cộng thêm giờ",
     "add_time": "⏰ Phụ huynh đã cộng thêm giờ",
     "override_granted": "⏰ Phụ huynh đã cộng thêm giờ",
+    "command_lock": "🔒 Phụ huynh đã tạm khóa máy",
     "lock": "🔒 Phụ huynh đã tạm khóa máy",
+    "command_unlock": "🔓 Phụ huynh đã mở khóa máy",
     "unlock": "🔓 Phụ huynh đã mở khóa máy",
+    "command_wipe": "🧹 Phụ huynh đã yêu cầu xóa dữ liệu thiết bị",
     "request_decided": "💬 Phụ huynh đã trả lời yêu cầu của con",
     "child_request": "🙋 Con đã gửi yêu cầu tới phụ huynh",
-    "child_data_deleted": "🧹 Dữ liệu hoạt động đã được xóa",
+    "child_data_deleted": "🧹 Dữ liệu hoạt động của con đã được xóa",
+    "device_enrolled": "💻 Thiết bị đã kết nối với tài khoản phụ huynh",
+    "device_revoked": "🔌 Thiết bị đã được gỡ kết nối khỏi tài khoản phụ huynh",
+    "child_access_set": "🔑 Phụ huynh đã cập nhật mật khẩu xem báo cáo của con",
+    "child_created": "👶 Phụ huynh đã tạo hồ sơ cho con",
 }
 
 
@@ -51,14 +62,25 @@ def classify_notice(notice: dict) -> Literal["toast", "grace_window", "block_win
 def format_block_details(notice: dict) -> dict:
     """Chuẩn hóa nội dung cửa sổ giải thích khi chặn ứng dụng hoặc trang web."""
     kind = notice.get("kind", "")
+    subject = str(notice.get("subject", ""))
     default_title = "Ứng dụng tạm thời bị chặn" if kind == "blocked_app" else "Trang web tạm thời bị chặn"
+    can_request = bool(notice.get("can_request", False))
+    if can_request:
+        unblock_label = (
+            "Con nghĩ ứng dụng này bị chặn nhầm"
+            if subject.strip().lower().endswith(".exe")
+            else "Con nghĩ trang này bị chặn nhầm"
+        )
+        buttons = ["Xin thêm giờ", unblock_label]
+    else:
+        buttons = []
     return {
         "title": notice.get("title") or default_title,
-        "subject": notice.get("subject", ""),
+        "subject": subject,
         "reason": notice.get("reason") or notice.get("message") or "Theo quy định của phụ huynh",
         "rule_by": notice.get("rule_by") or "Phụ huynh",
-        "can_request": bool(notice.get("can_request", False)),
-        "buttons": ["Xin thêm giờ", "Con nghĩ trang này bị chặn nhầm"],
+        "can_request": can_request,
+        "buttons": buttons,
     }
 
 
@@ -132,21 +154,48 @@ def format_today_summary(report: dict, status: dict | None = None) -> dict:
     }
 
 
+def _parse_json_field(value: object) -> dict | None:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
+    return None
+
+
 def format_rule_log(entries: list[dict]) -> list[str]:
-    """Chuyển nhật ký kiểm toán thành các dòng dễ hiểu cho trẻ."""
+    """Chuyển nhật ký kiểm toán từ server thành các dòng dễ hiểu cho trẻ."""
     lines: list[str] = []
     for entry in entries:
         action = str(entry.get("action") or "")
         label = _ACTION_LABELS.get(action, f"📌 Thay đổi: {action or 'không rõ'}")
         ts = str(entry.get("ts") or "")
         when = ts[:16].replace("T", " ") if ts else ""
-        new_data = entry.get("new")
+        new_data = _parse_json_field(entry.get("new_json")) or _parse_json_field(entry.get("new"))
+
         extra = ""
         if isinstance(new_data, dict):
-            if "minutes" in new_data:
-                extra = f" (+{new_data['minutes']} phút)"
-            elif "approve" in new_data:
-                extra = " (đồng ý)" if new_data["approve"] else " (chưa đồng ý)"
+            if action in {"command_add_time", "add_time", "override_granted"}:
+                mins = new_data.get("arg") if "arg" in new_data else new_data.get("minutes")
+                if mins is not None:
+                    extra = f" (+{mins} phút)"
+            elif action == "request_decided":
+                status = new_data.get("status")
+                if status == "approved" or new_data.get("approve") is True:
+                    extra = " (đồng ý)"
+                elif status == "denied" or new_data.get("approve") is False:
+                    extra = " (từ chối)"
+                resp = str(new_data.get("response") or "").strip()
+                if resp:
+                    extra += f": {resp}"
+            elif action in {"policy_updated", "policy_update"} and "version" in new_data:
+                extra = f" (phiên bản {new_data['version']})"
+            elif action == "child_request" and new_data.get("subject"):
+                extra = f" ({new_data['subject']})"
+
         prefix = f"[{when}] " if when else ""
         lines.append(f"{prefix}{label}{extra}")
     return lines
@@ -206,6 +255,8 @@ class IpcClient:
 class TrayController:
     """Điều phối poll trạng thái/thông báo, gửi heartbeat và yêu cầu của trẻ."""
 
+    BLOCK_COOLDOWN_SEC = BLOCK_COOLDOWN_SEC
+
     def __init__(
         self,
         client: IpcClient,
@@ -215,6 +266,8 @@ class TrayController:
         on_grace: Callable[[dict], None] | None = None,
         on_block: Callable[[dict], None] | None = None,
         idle_fn: Callable[[], float | None] | None = None,
+        is_block_open: Callable[[str], bool] | None = None,
+        mono: Callable[[], float] = time.monotonic,
         poll_interval: float = 1.0,
         heartbeat_interval: float = 5.0,
     ) -> None:
@@ -224,20 +277,49 @@ class TrayController:
         self._on_grace = on_grace
         self._on_block = on_block
         self._idle_fn = idle_fn
+        self._is_block_open = is_block_open
+        self._mono = mono
         self.poll_interval = poll_interval
         self.heartbeat_interval = heartbeat_interval
         self.last_id = 0
+        self.boot_id: str | None = None
+        self._initialized = False
+        self._last_block_shown: dict[tuple[str, str], float] = {}
         self.last_status: dict | None = None
 
     def send_heartbeat(self) -> dict:
         idle = self._idle_fn() if self._idle_fn is not None else None
         return self._client.post_heartbeat(idle)
 
+    def _should_open_block(self, notice: dict) -> bool:
+        subj_key = str(notice.get("subject") or "").strip().lower()
+        if self._is_block_open is not None and self._is_block_open(subj_key):
+            return False
+        rate_key = (str(notice.get("kind") or ""), subj_key)
+        now = self._mono()
+        prev = self._last_block_shown.get(rate_key)
+        if prev is not None and (now - prev) < self.BLOCK_COOLDOWN_SEC:
+            return False
+        self._last_block_shown[rate_key] = now
+        return True
+
     def poll_once(self) -> list[dict]:
         status = self._client.get_status()
         self.last_status = status
         if self._on_status is not None:
             self._on_status(status)
+
+        new_boot_id = status.get("boot_id")
+        if not self._initialized:
+            self.boot_id = new_boot_id
+            notices = self._client.get_notices(after=0)
+            self.last_id = max((int(n.get("id", 0)) for n in notices), default=0)
+            self._initialized = True
+            return []
+
+        if new_boot_id is not None and new_boot_id != self.boot_id:
+            self.boot_id = new_boot_id
+            self.last_id = 0
 
         notices = self._client.get_notices(after=self.last_id)
         for notice in notices:
@@ -249,7 +331,7 @@ class TrayController:
                 self._on_toast(notice)
             elif action == "grace_window" and self._on_grace is not None:
                 self._on_grace(notice)
-            elif action == "block_window" and self._on_block is not None:
+            elif action == "block_window" and self._on_block is not None and self._should_open_block(notice):
                 self._on_block(notice)
         return notices
 

@@ -63,13 +63,17 @@ _SAFESEARCH_TARGETS = frozenset({
     "safe.duckduckgo.com",
 })
 
-_GOOGLE_SEARCH_RE = re.compile(r"^(?:www\.)?google\.(?:[a-z]{2,3}|(?:com|co|org|net)\.[a-z]{2})$")
+_GOOGLE_SEARCH_RE = re.compile(r"^(?:www\.)?google\.(?:com|[a-z]{2}|(?:com|co)\.[a-z]{2})$")
 _SAFESEARCH_EXACT = {
     "bing.com": "strict.bing.com",
     "www.bing.com": "strict.bing.com",
     "youtube.com": "restrict.youtube.com",
     "www.youtube.com": "restrict.youtube.com",
     "m.youtube.com": "restrict.youtube.com",
+    "youtube-nocookie.com": "restrict.youtube.com",
+    "www.youtube-nocookie.com": "restrict.youtube.com",
+    "youtubei.googleapis.com": "restrict.youtube.com",
+    "youtube.googleapis.com": "restrict.youtube.com",
     "duckduckgo.com": "safe.duckduckgo.com",
     "www.duckduckgo.com": "safe.duckduckgo.com",
 }

@@ -3,7 +3,7 @@ import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ValidationError, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,22 @@ from ogk.server.routes_policy import latest, publish_policy
 router = APIRouter(tags=["requests"])
 
 _SUBJECT_RE = re.compile(r"^[A-Za-z0-9._ -]*$")
+_EXE_RE = re.compile(r"^[a-z0-9._ -]+\.exe$")
+_DOMAIN_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
+
+
+def _normalize_unblock_subject(subject: str) -> str:
+    subj = subject.strip().lower()
+    if subj.endswith(".exe"):
+        if len(subj) <= 4 or not _EXE_RE.match(subj):
+            raise ValueError("tên ứng dụng .exe không hợp lệ")
+        AppRule(name=subj, action="allow")
+        return subj
+    dom = subj.rstrip(".")
+    if not dom or len(dom) > 253 or not _DOMAIN_RE.match(dom):
+        raise ValueError("tên miền không hợp lệ")
+    DomainRule(domain=dom, action="allow")
+    return dom
 
 
 class RequestIn(BaseModel):
@@ -27,10 +43,13 @@ class RequestIn(BaseModel):
     @model_validator(mode="after")
     def _validate(self):
         subj = self.subject.strip()
+        if self.kind == "unblock":
+            if not subj:
+                raise ValueError("yêu cầu mở chặn cần subject")
+            self.subject = _normalize_unblock_subject(subj)
+            return self
         if not _SUBJECT_RE.match(subj):
             raise ValueError("subject không hợp lệ")
-        if self.kind == "unblock" and not subj:
-            raise ValueError("yêu cầu mở chặn cần subject")
         self.subject = subj
         return self
 
@@ -57,20 +76,17 @@ def _out(r: ChildRequest) -> dict:
 
 
 def _allow_subject_in_policy(body: PolicyBody, subject: str) -> None:
-    subj = subject.lower()
+    subj = _normalize_unblock_subject(subject)
     if subj.endswith(".exe"):
-        for rule in body.app_rules:
-            if rule.name == subj:
-                rule.action = "allow"
-                return
-        body.app_rules.append(AppRule(name=subj, action="allow"))
+        shas = list(dict.fromkeys(r.sha256 for r in body.app_rules if r.name == subj and r.sha256))
+        sha_set = set(shas)
+        body.app_rules = [r for r in body.app_rules if r.name != subj and r.sha256 not in sha_set]
+        for sha in shas:
+            body.app_rules.append(AppRule(name=subj, sha256=sha, action="allow", category=None))
+        body.app_rules.append(AppRule(name=subj, action="allow", category=None))
         return
-    dom = subj.strip(".")
-    for rule in body.domain_rules:
-        if rule.domain == dom:
-            rule.action = "allow"
-            return
-    body.domain_rules.append(DomainRule(domain=dom, action="allow"))
+    body.domain_rules = [r for r in body.domain_rules if r.domain != subj]
+    body.domain_rules.append(DomainRule(domain=subj, action="allow"))
 
 
 @router.post("/device/requests", status_code=201)
@@ -124,8 +140,11 @@ def decide_request(request_id: int, body: DecideIn, request: Request,
             db.add(Command(device_id=req.device_id, kind="add_time", arg=body.minutes))
         elif req.kind == "unblock":
             child = db.get(Child, req.child_id)
-            policy_body = PolicyBody.model_validate(json.loads(latest(db, child.id).body_json))
-            _allow_subject_in_policy(policy_body, req.subject)
+            try:
+                policy_body = PolicyBody.model_validate(json.loads(latest(db, child.id).body_json))
+                _allow_subject_in_policy(policy_body, req.subject)
+            except (ValidationError, ValueError) as exc:
+                raise HTTPException(422, f"Subject không hợp lệ cho chính sách: {exc}")
             publish_policy(db, child, policy_body, request.app.state.signing_key)
 
     audit.record(db, action="request_decided", ip=client_ip(request), parent_id=parent.id, child_id=req.child_id,

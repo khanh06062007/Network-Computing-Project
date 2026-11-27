@@ -4,6 +4,7 @@ import json
 import httpx
 
 from ogk.tray.app import (
+    BLOCK_COOLDOWN_SEC,
     STARTUP_NOTICE_TEXT,
     IpcClient,
     TrayController,
@@ -54,6 +55,29 @@ def test_format_block_details():
     assert details["buttons"] == ["Xin thêm giờ", "Con nghĩ trang này bị chặn nhầm"]
 
 
+def test_format_block_details_app_and_no_request():
+    # D4: .exe dùng nhãn ứng dụng
+    app_details = format_block_details({
+        "kind": "blocked_app",
+        "subject": "Game.EXE",
+        "message": "Đã hết giờ chơi",
+        "rule_by": "Mẹ",
+        "can_request": True,
+    })
+    assert app_details["buttons"] == ["Xin thêm giờ", "Con nghĩ ứng dụng này bị chặn nhầm"]
+
+    # D4: can_request=False thì buttons rỗng
+    locked_details = format_block_details({
+        "kind": "blocked_domain",
+        "subject": "social.ogk-test.example",
+        "message": "Nhóm nội dung bị chặn cố định",
+        "rule_by": "Mẹ",
+        "can_request": False,
+    })
+    assert locked_details["can_request"] is False
+    assert locked_details["buttons"] == []
+
+
 def test_format_today_summary():
     report = {
         "daily": [{"day": "2026-11-27", "minutes": 45}],
@@ -79,14 +103,77 @@ def test_format_today_summary():
 
 def test_format_rule_log():
     assert format_rule_log([]) == []
-    lines = format_rule_log([
-        {"action": "policy_updated", "actor": "parent", "ts": "2026-11-27T08:30:00Z"},
-        {"action": "add_time", "actor": "parent", "ts": "2026-11-27T09:00:00Z", "new": {"minutes": 15}},
-        {"action": "request_decided", "actor": "parent", "ts": "2026-11-27T09:10:00Z"},
-    ])
-    assert len(lines) == 3
-    assert any("quy tắc" in ln.lower() for ln in lines)
-    assert any("15" in ln for ln in lines)
+    entries = [
+        {
+            "id": 1, "ts": "2026-11-27T08:30:00Z", "actor": "parent", "action": "policy_updated",
+            "old_json": json.dumps({"version": 1}), "new_json": json.dumps({"version": 2}),
+        },
+        {
+            "id": 2, "ts": "2026-11-27T09:00:00Z", "actor": "parent", "action": "command_add_time",
+            "old_json": None, "new_json": json.dumps({"arg": 15}),
+        },
+        {
+            "id": 3, "ts": "2026-11-27T09:05:00Z", "actor": "parent", "action": "command_lock",
+            "old_json": None, "new_json": "{}",
+        },
+        {
+            "id": 4, "ts": "2026-11-27T09:06:00Z", "actor": "parent", "action": "command_unlock",
+            "old_json": None, "new_json": "{}",
+        },
+        {
+            "id": 5, "ts": "2026-11-27T09:07:00Z", "actor": "parent", "action": "command_wipe",
+            "old_json": None, "new_json": "{}",
+        },
+        {
+            "id": 6, "ts": "2026-11-27T09:10:00Z", "actor": "parent", "action": "request_decided",
+            "old_json": json.dumps({"status": "pending"}),
+            "new_json": json.dumps({"status": "approved", "response": "Học xong rồi chơi nhé"}),
+        },
+        {
+            "id": 7, "ts": "2026-11-27T09:15:00Z", "actor": "parent", "action": "request_decided",
+            "old_json": json.dumps({"status": "pending"}),
+            "new_json": json.dumps({"status": "denied", "response": "Đã trễ rồi"}),
+        },
+        {
+            "id": 8, "ts": "2026-11-27T09:20:00Z", "actor": "child", "action": "child_request",
+            "old_json": None, "new_json": json.dumps({"kind": "unblock", "subject": "edu.ogk-test.example"}),
+        },
+        {
+            "id": 9, "ts": "2026-11-27T09:25:00Z", "actor": "parent", "action": "child_data_deleted",
+            "old_json": None, "new_json": None,
+        },
+        {
+            "id": 10, "ts": "2026-11-27T09:30:00Z", "actor": "device", "action": "device_enrolled",
+            "old_json": None, "new_json": "{}",
+        },
+        {
+            "id": 11, "ts": "2026-11-27T09:35:00Z", "actor": "parent", "action": "device_revoked",
+            "old_json": None, "new_json": "{}",
+        },
+        {
+            "id": 12, "ts": "2026-11-27T09:40:00Z", "actor": "parent", "action": "child_access_set",
+            "old_json": None, "new_json": "{}",
+        },
+        {
+            "id": 13, "ts": "2026-11-27T09:45:00Z", "actor": "parent", "action": "child_created",
+            "old_json": None, "new_json": "{}",
+        },
+    ]
+    lines = format_rule_log(entries)
+    assert len(lines) == 13
+    assert "quy tắc" in lines[0].lower()
+    assert "+15 phút" in lines[1]
+    assert "khóa" in lines[2].lower()
+    assert "mở khóa" in lines[3].lower()
+    assert "xóa" in lines[4].lower()
+    assert "đồng ý" in lines[5].lower() and "Học xong rồi chơi nhé" in lines[5]
+    assert "từ chối" in lines[6].lower() and "Đã trễ rồi" in lines[6]
+    assert "yêu cầu" in lines[7].lower()
+    assert "xóa" in lines[8].lower()
+    assert "kết nối" in lines[9].lower()
+    assert "gỡ" in lines[10].lower()
+    assert "mật khẩu" in lines[11].lower()
+    assert "hồ sơ" in lines[12].lower()
 
 
 def test_ipc_client_and_tray_controller():
@@ -95,7 +182,10 @@ def test_ipc_client_and_tray_controller():
         [
             {"id": 1, "kind": "started", "title": "OGK", "message": STARTUP_NOTICE_TEXT},
             {"id": 2, "kind": "grace", "title": "Ân hạn", "message": "Còn 60 giây để lưu bài"},
+        ],
+        [
             {"id": 3, "kind": "blocked_app", "title": "Chặn", "message": "Đã hết giờ game", "subject": "game.exe", "rule_by": "Mẹ", "can_request": True},
+            {"id": 4, "kind": "warning", "title": "Cảnh báo", "message": "Còn 5 phút"},
         ],
         [],
     ]
@@ -109,6 +199,7 @@ def test_ipc_client_and_tray_controller():
             return httpx.Response(200, json={
                 "state": "ok", "remaining_sec": 1800, "reason": None,
                 "used_sec": 600, "policy_version": 2, "online": True, "child_name": "Bé An",
+                "boot_id": "boot-a",
             })
         if request.url.path == "/notices":
             batch = notices_batch.pop(0) if notices_batch else []
@@ -135,18 +226,22 @@ def test_ipc_client_and_tray_controller():
     hb = ctrl.send_heartbeat()
     assert hb == {"ok": True}
 
+    # D1: Lần poll đầu chỉ đồng bộ last_id/boot_id, không phát lại backlog
     ctrl.poll_once()
     assert len(statuses) == 1
-    assert statuses[0]["remaining_sec"] == 1800
-    assert [n["id"] for n in toasts] == [1]
-    assert [n["id"] for n in graces] == [2]
-    assert [n["id"] for n in blocks] == [3]
-    assert ctrl.last_id == 3
+    assert toasts == [] and graces == [] and blocks == []
+    assert ctrl.last_id == 2
+    assert ctrl.boot_id == "boot-a"
 
-    # Lần poll tiếp theo phải gửi after=3
+    # Lần poll 2 gửi after=2 và hiển thị notice mới
+    ctrl.poll_once()
+    assert [n["id"] for n in blocks] == [3]
+    assert [n["id"] for n in toasts] == [4]
+    assert ctrl.last_id == 4
+
     ctrl.poll_once()
     notice_queries = [q for m, p, q, _ in seen_requests if p == "/notices"]
-    assert notice_queries == ["after=0", "after=3"]
+    assert notice_queries == ["after=0", "after=2", "after=4"]
 
     res = ctrl.submit_request("unblock", subject="edu.ogk-test.example", note="Trang học")
     assert res == {"queued": True}
@@ -154,3 +249,128 @@ def test_ipc_client_and_tray_controller():
     assert hb_bodies == [{"idle_sec": 7.5}]
     req_bodies = [b for m, p, _, b in seen_requests if p == "/requests"]
     assert req_bodies == [{"kind": "unblock", "subject": "edu.ogk-test.example", "note": "Trang học"}]
+
+
+def test_tray_controller_skips_backlog_on_first_poll():
+    """D1: khi tray khởi động lại, tối đa 100 notice cũ không được phát lại."""
+    backlog = [
+        {"id": i, "kind": "warning", "title": "Cũ", "message": f"Msg {i}"}
+        for i in range(1, 51)
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/status":
+            return httpx.Response(200, json={"state": "ok", "remaining_sec": 1200, "boot_id": "b1"})
+        if request.url.path == "/notices":
+            return httpx.Response(200, json=backlog if request.url.query == b"after=0" else [])
+        return httpx.Response(404)
+
+    ipc = IpcClient("http://127.0.0.1:47800", "tok", client=httpx.Client(
+        base_url="http://127.0.0.1:47800", transport=httpx.MockTransport(handler),
+    ))
+    toasts, graces, blocks = [], [], []
+    ctrl = TrayController(ipc, on_toast=toasts.append, on_grace=graces.append, on_block=blocks.append)
+
+    ctrl.poll_once()
+    assert ctrl.last_id == 50
+    assert toasts == [] and graces == [] and blocks == []
+
+
+def test_tray_controller_resets_last_id_on_boot_id_change():
+    """D2: khi agent khởi động lại (boot_id đổi), last_id reset về 0 và nhận notice mới từ id=1."""
+    phase = [1]
+    queries: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/status":
+            bid = "boot-1" if phase[0] == 1 else "boot-2"
+            return httpx.Response(200, json={"state": "ok", "remaining_sec": 900, "boot_id": bid})
+        if request.url.path == "/notices":
+            queries.append(request.url.query.decode())
+            if phase[0] == 1:
+                return httpx.Response(200, json=[
+                    {"id": 10, "kind": "warning", "title": "Cũ", "message": "Old"},
+                ])
+            return httpx.Response(200, json=[
+                {"id": 1, "kind": "started", "title": "OGK", "message": STARTUP_NOTICE_TEXT},
+            ])
+        return httpx.Response(404)
+
+    ipc = IpcClient("http://127.0.0.1:47800", "tok", client=httpx.Client(
+        base_url="http://127.0.0.1:47800", transport=httpx.MockTransport(handler),
+    ))
+    toasts = []
+    ctrl = TrayController(ipc, on_toast=toasts.append)
+
+    ctrl.poll_once()
+    assert ctrl.boot_id == "boot-1"
+    assert ctrl.last_id == 10
+    assert toasts == []
+
+    # Agent khởi động lại -> boot_id đổi -> reset last_id về 0 trước khi gọi notices, và hiển thị notice id=1
+    phase[0] = 2
+    ctrl.poll_once()
+    assert ctrl.boot_id == "boot-2"
+    assert ctrl.last_id == 1
+    assert [n["id"] for n in toasts] == [1]
+    assert queries == ["after=0", "after=0"]
+
+
+def test_tray_controller_block_dedup_and_cooldown():
+    """D3: không mở lặp cửa sổ chặn khi đang mở hoặc trong vòng 60 s cooldown."""
+    assert BLOCK_COOLDOWN_SEC == 60.0
+    now = [100.0]
+    open_subjects: set[str] = set()
+    batches = [
+        [],  # poll đầu
+        [{"id": 1, "kind": "blocked_app", "title": "Chặn", "message": "1", "subject": "Game.exe"}],
+        [{"id": 2, "kind": "blocked_app", "title": "Chặn", "message": "2", "subject": "game.exe"}],
+        [{"id": 3, "kind": "blocked_app", "title": "Chặn", "message": "3", "subject": "game.exe"}],
+        [{"id": 4, "kind": "blocked_app", "title": "Chặn", "message": "4", "subject": "game.exe"}],
+        [{"id": 5, "kind": "blocked_domain", "title": "Chặn", "message": "5", "subject": "game.exe"}],
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/status":
+            return httpx.Response(200, json={"state": "ok", "remaining_sec": 600, "boot_id": "b1"})
+        if request.url.path == "/notices":
+            return httpx.Response(200, json=batches.pop(0) if batches else [])
+        return httpx.Response(404)
+
+    ipc = IpcClient("http://127.0.0.1:47800", "tok", client=httpx.Client(
+        base_url="http://127.0.0.1:47800", transport=httpx.MockTransport(handler),
+    ))
+    blocks = []
+    ctrl = TrayController(
+        ipc,
+        on_block=blocks.append,
+        mono=lambda: now[0],
+        is_block_open=lambda s: s in open_subjects,
+    )
+
+    ctrl.poll_once()  # init
+
+    # Mở lần 1 tại t=100
+    ctrl.poll_once()
+    assert [n["id"] for n in blocks] == [1]
+
+    # Sau 10s (chưa hết cooldown 60s) -> bỏ qua
+    now[0] = 110.0
+    ctrl.poll_once()
+    assert [n["id"] for n in blocks] == [1]
+
+    # Sau 65s (hết cooldown) nhưng cửa sổ vẫn đang mở -> bỏ qua
+    now[0] = 165.0
+    open_subjects.add("game.exe")
+    ctrl.poll_once()
+    assert [n["id"] for n in blocks] == [1]
+
+    # Đóng cửa sổ và hết cooldown -> cho phép mở lại
+    open_subjects.clear()
+    now[0] = 170.0
+    ctrl.poll_once()
+    assert [n["id"] for n in blocks] == [1, 4]
+
+    # Khác kind ("blocked_domain" vs "blocked_app") cùng thời điểm -> rate_key khác nên mở được
+    ctrl.poll_once()
+    assert [n["id"] for n in blocks] == [1, 4, 5]

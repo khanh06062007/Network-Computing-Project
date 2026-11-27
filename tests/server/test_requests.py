@@ -1,6 +1,8 @@
+import pytest
 from conftest import as_parent, dev_headers, enroll_device, login, make_child
 
 from ogk.common.policy import AppRule, DomainRule, default_policy_body
+from ogk.server.models import ChildRequest
 
 HB = {"policy_version": 1, "quota_used_sec": 0, "status": "active"}
 
@@ -116,3 +118,59 @@ def test_decide_errors(client):
                        headers={"X-CSRF-Token": csrf_a}).status_code == 200
     assert client.post(f"/requests/{req_id}/decide", json={"approve": False},
                        headers={"X-CSRF-Token": csrf_a}).status_code == 409
+
+
+def test_decide_unblock_removes_duplicate_rules_and_sha256_blocks(client):
+    csrf, cid, dev = _setup(client)
+    sha1 = "a" * 64
+    body = default_policy_body()
+    body.domain_rules = [
+        DomainRule(domain="youtube.com", action="block"),
+        DomainRule(domain="youtube.com", action="block"),
+    ]
+    body.app_rules = [
+        AppRule(name="game.exe", sha256=sha1, action="block", category="games"),
+        AppRule(name="renamed.exe", sha256=sha1, action="block", category="games"),
+        AppRule(name="game.exe", action="block", category="games"),
+    ]
+    client.put(f"/children/{cid}/policy", json=body.model_dump(), headers={"X-CSRF-Token": csrf})
+
+    r_dom = client.post("/device/requests", json={"kind": "unblock", "subject": "youtube.com"},
+                        headers=dev_headers(dev)).json()["id"]
+    assert client.post(f"/requests/{r_dom}/decide", json={"approve": True},
+                       headers={"X-CSRF-Token": csrf}).status_code == 200
+
+    r_app = client.post("/device/requests", json={"kind": "unblock", "subject": "game.exe"},
+                        headers=dev_headers(dev)).json()["id"]
+    assert client.post(f"/requests/{r_app}/decide", json={"approve": True},
+                       headers={"X-CSRF-Token": csrf}).status_code == 200
+
+    pol = client.get(f"/children/{cid}/policy").json()["policy"]
+    assert [r for r in pol["domain_rules"] if r["domain"] == "youtube.com"] == [
+        {"domain": "youtube.com", "action": "allow"}
+    ]
+    assert not any(r["action"] == "block" and (r["name"] == "game.exe" or r["sha256"] == sha1)
+                   for r in pol["app_rules"])
+    matching_allow = [r for r in pol["app_rules"] if r["name"] == "game.exe" and r["action"] == "allow"]
+    assert any(r["sha256"] == sha1 and r["category"] is None for r in matching_allow)
+    assert any(r["sha256"] is None and r["category"] is None for r in matching_allow)
+
+
+@pytest.mark.parametrize("bad_subject", ["invalid", ".exe", "-bad.com", "a..b", "bad-.com", "foo."])
+def test_request_unblock_rejects_invalid_subject_format(client, bad_subject):
+    _, _, dev = _setup(client)
+    r = client.post("/device/requests", json={"kind": "unblock", "subject": bad_subject},
+                    headers=dev_headers(dev))
+    assert r.status_code == 422
+
+
+def test_decide_unblock_bad_legacy_subject_returns_422(app, client):
+    csrf, cid, dev = _setup(client)
+    with app.state.sessionmaker() as s:
+        req = ChildRequest(child_id=cid, device_id=dev["device_id"], kind="unblock", subject="invalid")
+        s.add(req)
+        s.commit()
+        req_id = req.id
+    r = client.post(f"/requests/{req_id}/decide", json={"approve": True}, headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 422
+

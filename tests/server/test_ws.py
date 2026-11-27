@@ -70,3 +70,50 @@ def test_ws_rejects_bad_expired_and_revoked(client, frozen_clock):
         with client.websocket_connect("/ws/device", headers=dev_headers(dev2)):
             pass
     assert exc4.value.code == 1008
+
+
+def test_atomic_command_claim_prevents_double_delivery(client, monkeypatch):
+    from ogk.server import routes_devices, routes_ws
+
+    csrf, _, dev = _setup(client)
+    hb_body = {"policy_version": 1, "quota_used_sec": 0, "status": "active"}
+
+    # Tranh chấp giữa hai heartbeat đồng thời: chỉ một lần giao lệnh
+    client.post(f"/devices/{dev['device_id']}/commands", json={"kind": "lock"},
+                headers={"X-CSRF-Token": csrf})
+    real_dev_select = routes_devices.select
+    inner_cmds = []
+
+    def raced_dev_select(*args, **kwargs):
+        q = real_dev_select(*args, **kwargs)
+        if not inner_cmds and args and args[0] is Command:
+            inner_cmds.append(None)
+            inner_cmds[0] = client.post("/heartbeat", json=hb_body, headers=dev_headers(dev)).json()["commands"]
+        return q
+
+    monkeypatch.setattr(routes_devices, "select", raced_dev_select)
+    outer_cmds = client.post("/heartbeat", json=hb_body, headers=dev_headers(dev)).json()["commands"]
+    monkeypatch.undo()
+    assert sorted([len(outer_cmds), len(inner_cmds[0])]) == [0, 1]
+
+    # Tranh chấp giữa WebSocket và heartbeat: nếu heartbeat đã giành lệnh sau SELECT thì WS không gửi nữa
+    r_claimed = client.post(f"/devices/{dev['device_id']}/commands", json={"kind": "unlock"},
+                            headers={"X-CSRF-Token": csrf}).json()["id"]
+    real_ws_select = routes_ws.select
+    ws_raced = []
+
+    def raced_ws_select(*args, **kwargs):
+        q = real_ws_select(*args, **kwargs)
+        if not ws_raced and args and args[0] is Command:
+            ws_raced.append(1)
+            claimed = client.post("/heartbeat", json=hb_body, headers=dev_headers(dev)).json()["commands"]
+            assert [c["id"] for c in claimed] == [r_claimed]
+        return q
+
+    monkeypatch.setattr(routes_ws, "select", raced_ws_select)
+    with client.websocket_connect("/ws/device", headers=dev_headers(dev)) as ws:
+        r_live = client.post(f"/devices/{dev['device_id']}/commands", json={"kind": "add_time", "arg": 5},
+                             headers={"X-CSRF-Token": csrf}).json()["id"]
+        msg = ws.receive_json()
+        assert msg == {"type": "command", "id": r_live, "kind": "add_time", "arg": 5}
+

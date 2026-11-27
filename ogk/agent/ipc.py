@@ -46,12 +46,8 @@ _MAX_BODY_BYTES = 65536
 
 
 def ensure_tray_token(data_dir: Path) -> str:
-    """Tạo token ngẫu nhiên tại data_dir/tray/token nếu chưa có hoặc đang rỗng."""
+    """Tạo token ngẫu nhiên mới tại data_dir/tray/token mỗi lần agent khởi động."""
     path = Path(data_dir) / "tray" / "token"
-    if path.exists():
-        existing = path.read_text(encoding="utf-8").strip()
-        if existing:
-            return existing
     path.parent.mkdir(parents=True, exist_ok=True)
     token = secrets.token_urlsafe(32)
     path.write_text(token, encoding="utf-8")
@@ -68,15 +64,18 @@ def load_tray_token(data_dir: Path) -> str:
 
 
 class _RequestQueue:
-    """Hàng đợi thread-safe hỗ trợ cả API queue.Queue lẫn len()/duyệt phần tử."""
+    """Hàng đợi thread-safe giới hạn dung lượng, hỗ trợ cả queue.Queue lẫn len()/duyệt."""
 
-    def __init__(self) -> None:
+    def __init__(self, maxsize: int = 20) -> None:
+        self._maxsize = maxsize
         self._lock = threading.Lock()
         self._cond = threading.Condition(self._lock)
         self._items: deque[dict] = deque()
 
     def put(self, item: dict) -> None:
         with self._cond:
+            if self._maxsize > 0 and len(self._items) >= self._maxsize:
+                raise queue.Full
             self._items.append(item)
             self._cond.notify()
 
@@ -124,12 +123,13 @@ class IpcState:
     def __init__(self, mono: Callable[[], float] = time.monotonic) -> None:
         self._mono = mono
         self._lock = threading.Lock()
+        self.boot_id = secrets.token_hex(8)
         self._status: dict = dict(_DEFAULT_STATUS)
         self._notices: deque[dict] = deque(maxlen=100)
         self._next_id = 0
         self.last_tray_seen: float = float("-inf")
         self.idle_sec: float | None = None
-        self.requests = _RequestQueue()
+        self.requests = _RequestQueue(maxsize=20)
         self.report_provider: Callable[[], dict] | None = None
         self.audit_provider: Callable[[], list[dict]] | None = None
         self.status_provider: Callable[[], dict] | None = None
@@ -147,6 +147,7 @@ class IpcState:
         merged.update(snap)
         if provided:
             merged.update(provided)
+        merged["boot_id"] = self.boot_id
         return merged
 
     def push_notice(
@@ -280,7 +281,11 @@ def _make_handler(state: IpcState, token: str) -> type[BaseHTTPRequestHandler]:
                 ):
                     self._send_json(422, {"error": "dữ liệu yêu cầu không hợp lệ"})
                     return
-                state.requests.put({"kind": kind, "subject": subject, "note": note})
+                try:
+                    state.requests.put_nowait({"kind": kind, "subject": subject, "note": note})
+                except queue.Full:
+                    self._send_json(429, {"error": "hàng đợi yêu cầu đã đầy"})
+                    return
                 self._send_json(201, {"queued": True})
             else:
                 self._send_json(404, {"error": "not_found"})

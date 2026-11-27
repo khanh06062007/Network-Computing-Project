@@ -129,3 +129,37 @@ def test_create_admin_cli(settings, monkeypatch):
         "--db-url", settings.db_url,
     ])
     ca_mod.main()
+
+
+def test_child_view_audit_omits_ip_while_parent_keeps_ip(client):
+    csrf = login(client)
+    cid = make_child(client, csrf)
+    assert client.post(f"/children/{cid}/child-access", json={"password": "matkhau-tre"},
+                       headers={"X-CSRF-Token": csrf}).status_code == 200
+
+    parent_entries = client.get(f"/children/{cid}/audit").json()
+    assert len(parent_entries) >= 1 and all("ip" in e for e in parent_entries)
+
+    client.cookies.clear()
+    assert client.post("/auth/child-login", json={"child_id": cid, "password": "matkhau-tre"}).status_code == 200
+    child_entries = client.get(f"/children/{cid}/audit").json()
+    assert len(child_entries) >= 1 and all("ip" not in e for e in child_entries)
+
+
+def test_child_access_reset_revokes_existing_child_view_sessions(app, client):
+    from fastapi.testclient import TestClient
+
+    csrf = login(client)
+    cid = make_child(client, csrf)
+    assert client.post(f"/children/{cid}/child-access", json={"password": "matkhau-1"},
+                       headers={"X-CSRF-Token": csrf}).status_code == 200
+
+    child_client = TestClient(app, base_url="https://testserver")
+    assert child_client.post("/auth/child-login", json={"child_id": cid, "password": "matkhau-1"}).status_code == 200
+    assert child_client.get("/auth/me").status_code == 200
+
+    assert client.post(f"/children/{cid}/child-access", json={"password": "matkhau-2"},
+                       headers={"X-CSRF-Token": csrf}).status_code == 200
+    assert child_client.get("/auth/me").status_code == 401
+    assert client.get("/auth/me").status_code == 200
+

@@ -60,6 +60,7 @@ def main() -> None:
         on_grace=windows.show_grace,
         on_block=windows.show_block,
         idle_fn=winsys.user_idle_seconds,
+        is_block_open=windows.is_block_open,
         poll_interval=1.0,
         heartbeat_interval=5.0,
     )

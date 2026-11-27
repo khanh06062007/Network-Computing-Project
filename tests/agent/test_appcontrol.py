@@ -64,13 +64,16 @@ def test_hash_cache_reuses_and_invalidates(tmp_path, monkeypatch):
     assert calls == 3
 
 
-def test_decide_app_protected_always_allowed():
+def test_decide_app_protected_always_allowed(tmp_path):
     p = make_policy(app_rules=[
         AppRule(name="explorer.exe", action="block", category="games"),
         AppRule(name="ogk.exe", action="block", category="social"),
     ])
     assert decide_app(r"C:\Windows\Explorer.EXE", "a" * 64, p, {"games"}) == AppDecision("allow", "protected", None)
-    assert decide_app("OGK.exe", None, p, {"social"}) == AppDecision("allow", "protected", None)
+    agent_exe = tmp_path / "agent" / "OGK.exe"
+    assert decide_app(
+        "OGK.exe", None, p, {"social"}, exe_path=str(agent_exe), agent_dir=tmp_path / "agent"
+    ) == AppDecision("allow", "protected", None)
 
 
 def test_decide_app_sha256_beats_name_rule():
@@ -226,3 +229,204 @@ def test_controller_missing_exe_falls_back_gracefully(tmp_path):
     assert ctrl.scan() == {"education"}
     assert killed == [] and blocks == []
     assert events == [("app_start", "ghost.exe", 0)]
+
+
+def test_b1_renamed_protected_process_outside_system_root_is_blocked(tmp_path, monkeypatch):
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    game_hash = "c" * 64
+    p = make_policy(app_rules=[
+        AppRule(name="mygame.exe", sha256=game_hash, action="block", category="games"),
+        AppRule(name="python.exe", action="block", category="games"),
+    ])
+    agent_dir = tmp_path / "ogk_bin"
+
+    # svchost.exe thật trong SystemRoot -> protected
+    assert decide_app("svchost.exe", game_hash, p, set(), exe_path=r"C:\Windows\System32\svchost.exe") == AppDecision(
+        "allow", "protected", None
+    )
+    # ogk.exe trong agent_dir -> protected
+    assert decide_app(
+        "ogk.exe", None, p, set(), exe_path=str(agent_dir / "ogk.exe"), agent_dir=agent_dir
+    ) == AppDecision("allow", "protected", None)
+
+    # Giả danh svchost.exe ở thư mục người dùng hoặc C:\WindowsFake -> bị chặn theo SHA-256
+    assert decide_app(
+        "svchost.exe", game_hash, p, set(), exe_path=str(tmp_path / "svchost.exe"), agent_dir=agent_dir
+    ) == AppDecision("block", "parent_rule", "games")
+    assert decide_app(
+        "svchost.exe", game_hash, p, set(), exe_path=r"C:\WindowsFake\svchost.exe", agent_dir=agent_dir
+    ) == AppDecision("block", "parent_rule", "games")
+
+    # Giả danh python.exe không rõ đường dẫn hoặc ngoài SystemRoot -> bị chặn theo luật tên
+    assert decide_app("python.exe", None, p, set()) == AppDecision("block", "parent_rule", "games")
+    assert decide_app(
+        "taskmgr.exe", game_hash, p, set(), exe_path=r"D:\Games\taskmgr.exe"
+    ) == AppDecision("block", "parent_rule", "games")
+
+    # Kiểm tra AppController truyền exe_path và agent_dir xuống decide_app
+    fake_game = tmp_path / "svchost.exe"
+    fake_game.write_bytes(b"fake-game")
+    real_hash = sha256_file(fake_game)
+    p2 = make_policy(app_rules=[AppRule(name="game.exe", sha256=real_hash, action="block", category="games")])
+    killed, events, blocks = [], [], []
+    ctrl = AppController(
+        lambda: p2,
+        set,
+        lambda t, s, d: events.append((t, s, d)),
+        lambda n, dec: blocks.append((n, dec)),
+        list_procs=lambda: [
+            {"pid": 1, "name": "svchost.exe", "exe": str(fake_game), "create_time": 10.0},
+            {"pid": 2, "name": "ogk.exe", "exe": str(agent_dir / "ogk.exe"), "create_time": 11.0},
+        ],
+        session_of=lambda pid: 1,
+        kill=killed.append,
+        agent_dir=agent_dir,
+    )
+    assert ctrl.scan() == set()
+    assert killed == [1]
+    assert events == [("blocked_app", "svchost.exe", 0), ("app_start", "ogk.exe", 0)]
+    assert blocks == [("svchost.exe", AppDecision("block", "parent_rule", "games"))]
+
+
+def test_b2_blocked_process_not_reemitted_and_retried_every_10s(tmp_path):
+    exe = tmp_path / "stubborn.exe"
+    exe.write_bytes(b"stubborn")
+    p = make_policy(app_rules=[AppRule(name="stubborn.exe", action="block", category="games")])
+    now = 100.0
+    procs = [{"pid": 55, "name": "stubborn.exe", "exe": str(exe), "create_time": 12.0}]
+    killed, events, blocks = [], [], []
+    ctrl = AppController(
+        lambda: p,
+        set,
+        lambda t, s, d: events.append((t, s, d)),
+        lambda n, dec: blocks.append((n, dec)),
+        list_procs=lambda: list(procs),
+        session_of=lambda pid: 1,
+        kill=killed.append,
+        mono=lambda: now,
+    )
+
+    # Lần đầu: kill + phát sự kiện 1 lần
+    ctrl.scan()
+    assert killed == [55]
+    assert events == [("blocked_app", "stubborn.exe", 0)]
+    assert len(blocks) == 1
+
+    # Chưa đủ 10s (t=105, t=109.9): không kill lại, không phát lại sự kiện
+    for now in (105.0, 109.9):
+        ctrl.scan()
+        assert killed == [55]
+        assert len(events) == 1
+        assert len(blocks) == 1
+
+    # Đủ 10s (t=110.0): thử kill lại nhưng không phát thêm blocked_app/on_block
+    now = 110.0
+    ctrl.scan()
+    assert killed == [55, 55]
+    assert len(events) == 1
+    assert len(blocks) == 1
+
+    # Thoát tiến trình rồi chạy lại cùng PID+create_time mới -> xóa trạng thái chặn cũ
+    procs.clear()
+    ctrl.scan()
+    now = 112.0
+    procs.append({"pid": 55, "name": "stubborn.exe", "exe": str(exe), "create_time": 20.0})
+    ctrl.scan()
+    assert killed == [55, 55, 55]
+    assert len(events) == 2
+    assert len(blocks) == 2
+
+
+def test_b2_blocked_process_transitions_to_allow_on_policy_change(tmp_path):
+    exe = tmp_path / "app.exe"
+    exe.write_bytes(b"app")
+    blocked_p = make_policy(app_rules=[AppRule(name="app.exe", action="block", category="games")])
+    allowed_p = make_policy(app_rules=[AppRule(name="app.exe", action="allow", category="education")])
+    cur_policy = blocked_p
+    now = 10.0
+    procs = [{"pid": 77, "name": "app.exe", "exe": str(exe), "create_time": 5.0}]
+    killed, events, blocks = [], [], []
+    ctrl = AppController(
+        lambda: cur_policy,
+        set,
+        lambda t, s, d: events.append((t, s, d)),
+        lambda n, dec: blocks.append((n, dec)),
+        list_procs=lambda: list(procs),
+        session_of=lambda pid: 1,
+        kill=killed.append,
+        mono=lambda: now,
+    )
+
+    assert ctrl.scan() == set()
+    assert killed == [77]
+    assert events == [("blocked_app", "app.exe", 0)]
+
+    # Chính sách đổi sang cho phép khi tiến trình vẫn đang tồn tại
+    now = 12.0
+    cur_policy = allowed_p
+    assert ctrl.scan() == {"education"}
+    assert killed == [77]
+    assert events == [("blocked_app", "app.exe", 0), ("app_start", "app.exe", 0)]
+
+
+def test_b3_pid_reuse_with_different_create_time(tmp_path):
+    exe = tmp_path / "app.exe"
+    exe.write_bytes(b"app")
+    p = make_policy(app_rules=[AppRule(name="app.exe", action="allow", category="games")])
+    now = 10.0
+    procs = [{"pid": 900, "name": "app.exe", "exe": str(exe), "create_time": 1000.0}]
+    events, blocks, killed = [], [], []
+    ctrl = AppController(
+        lambda: p,
+        set,
+        lambda t, s, d: events.append((t, s, d)),
+        lambda n, dec: blocks.append((n, dec)),
+        list_procs=lambda: list(procs),
+        session_of=lambda pid: 1,
+        kill=killed.append,
+        mono=lambda: now,
+    )
+
+    assert ctrl.scan() == {"games"}
+    assert events == [("app_start", "app.exe", 0)]
+
+    # OS tái sử dụng PID 900 với create_time mới -> app cũ dừng, app mới bắt đầu
+    now = 25.0
+    procs[0] = {"pid": 900, "name": "app.exe", "exe": str(exe), "create_time": 2000.0}
+    events.clear()
+    assert ctrl.scan() == {"games"}
+    assert events == [("app_stop", "app.exe", 15), ("app_start", "app.exe", 0)]
+
+
+def test_b3_hash_cache_lru_eviction(tmp_path, monkeypatch):
+    import ogk.agent.appcontrol as mod
+
+    calls = []
+    real_sha = mod.sha256_file
+
+    def tracked_sha(path):
+        calls.append(str(path))
+        return real_sha(path)
+
+    monkeypatch.setattr(mod, "sha256_file", tracked_sha)
+
+    f1, f2, f3 = tmp_path / "1.exe", tmp_path / "2.exe", tmp_path / "3.exe"
+    f1.write_bytes(b"one")
+    f2.write_bytes(b"two")
+    f3.write_bytes(b"three")
+
+    cache = HashCache(max_size=2)
+    cache.get(f1)
+    cache.get(f2)
+    # Truy cập lại f1 để f2 thành LRU
+    cache.get(f1)
+    # Thêm f3 -> phải loại f2, giữ f1
+    cache.get(f3)
+    assert len(calls) == 3
+
+    cache.get(f1)  # vẫn còn trong cache
+    assert len(calls) == 3
+
+    cache.get(f2)  # đã bị loại nên phải băm lại
+    assert len(calls) == 4
+

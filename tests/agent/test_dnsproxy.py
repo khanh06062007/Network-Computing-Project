@@ -32,14 +32,26 @@ class _MockUpstreamResolver(BaseResolver):
 
 def _start_upstream(resolver: BaseResolver, *, with_tcp: bool = False):
     logger = DNSLogger(logf=lambda s: None)
-    udp = DNSServer(resolver, address="127.0.0.1", port=0, tcp=False, logger=logger)
-    port = udp.server.server_address[1]
-    udp.start_thread()
-    tcp = None
-    if with_tcp:
-        tcp = DNSServer(resolver, address="127.0.0.1", port=port, tcp=True, logger=logger)
+    if not with_tcp:
+        udp = DNSServer(resolver, address="127.0.0.1", port=0, tcp=False, logger=logger)
+        port = udp.server.server_address[1]
+        udp.start_thread()
+        return port, udp, None
+    last_err: OSError | None = None
+    for _ in range(10):
+        tcp = DNSServer(resolver, address="127.0.0.1", port=0, tcp=True, logger=logger)
+        port = tcp.server.server_address[1]
+        try:
+            udp = DNSServer(resolver, address="127.0.0.1", port=port, tcp=False, logger=logger)
+        except OSError as exc:
+            tcp.server.server_close()
+            last_err = exc
+            continue
+        udp.start_thread()
         tcp.start_thread()
-    return port, udp, tcp
+        return port, udp, tcp
+    assert last_err is not None
+    raise last_err
 
 
 def _stop_server(srv):
@@ -151,3 +163,75 @@ def test_proxy_upstream_error_returns_servfail():
         assert r.header.rcode == RCODE.SERVFAIL
     finally:
         proxy.stop()
+
+
+def test_proxy_ipv6_udp_and_tcp():
+    resolver = _MockUpstreamResolver()
+    logger = DNSLogger(logf=lambda s: None)
+    up_udp = DNSServer(resolver, address="::1", port=0, tcp=False, logger=logger)
+    up_port = up_udp.server.server_address[1]
+    up_udp.start_thread()
+
+    proxy = DnsProxy(
+        "::1",
+        0,
+        ("::1", up_port),
+        lambda n: (
+            DomainDecision("block", "category", "social", None)
+            if n == "blocked.example"
+            else DomainDecision("allow", "allowed", None, None)
+        ),
+        lambda n, d: None,
+    )
+    proxy.start()
+    try:
+        q_blk = DNSRecord.question("blocked.example", "AAAA")
+        r_blk = DNSRecord.parse(q_blk.send("::1", proxy.port, tcp=False, timeout=3.0, ipv6=True))
+        assert r_blk.header.rcode == RCODE.NOERROR
+        assert str(r_blk.rr[0].rdata) == "::"
+
+        q_ok_udp = DNSRecord.question("example.com", "A")
+        r_ok_udp = DNSRecord.parse(q_ok_udp.send("::1", proxy.port, tcp=False, timeout=3.0, ipv6=True))
+        assert r_ok_udp.header.rcode == RCODE.NOERROR
+        assert str(r_ok_udp.rr[0].rdata) == "93.184.216.34"
+
+        q_ok_tcp = DNSRecord.question("example.com", "A")
+        r_ok_tcp = DNSRecord.parse(q_ok_tcp.send("::1", proxy.port, tcp=True, timeout=3.0, ipv6=True))
+        assert r_ok_tcp.header.rcode == RCODE.NOERROR
+        assert str(r_ok_tcp.rr[0].rdata) == "93.184.216.34"
+    finally:
+        proxy.stop()
+        _stop_server(up_udp)
+
+
+def test_proxy_decide_exception_returns_servfail():
+    def bad_decide(name: str) -> DomainDecision:
+        raise RuntimeError("boom decide")
+
+    proxy = DnsProxy("127.0.0.1", 0, ("127.0.0.1", 53), bad_decide, lambda n, d: None)
+    proxy.start()
+    try:
+        r = _query(proxy.port, "example.com", "A")
+        assert r.header.rcode == RCODE.SERVFAIL
+    finally:
+        proxy.stop()
+
+
+def test_proxy_on_query_exception_returns_servfail():
+    def bad_on_query(name: str, dec: DomainDecision) -> None:
+        raise RuntimeError("boom on_query")
+
+    proxy = DnsProxy(
+        "127.0.0.1",
+        0,
+        ("127.0.0.1", 53),
+        lambda n: DomainDecision("block", "category", "social", None),
+        bad_on_query,
+    )
+    proxy.start()
+    try:
+        r = _query(proxy.port, "facebook.com", "A")
+        assert r.header.rcode == RCODE.SERVFAIL
+    finally:
+        proxy.stop()
+

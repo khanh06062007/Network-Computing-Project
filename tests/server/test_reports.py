@@ -100,6 +100,11 @@ def test_delete_child_data_and_wipe_command(app, client):
         "type": "app_stop", "subject": "notepad.exe", "duration_sec": 60,
     }]}, headers=dev_headers(dev1))
 
+    with app.state.sessionmaker() as s:
+        assert s.query(Event).filter_by(child_id=cid).count() == 1
+        assert s.query(ChildRequest).filter_by(child_id=cid).count() == 1
+        assert s.query(DailyUsage).filter_by(child_id=cid).count() == 1
+
     assert client.delete(f"/children/{cid}/data").status_code == 403
     r = client.delete(f"/children/{cid}/data", headers={"X-CSRF-Token": csrf})
     assert r.status_code == 200 and r.json() == {"deleted": True}

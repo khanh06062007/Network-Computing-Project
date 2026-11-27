@@ -25,6 +25,13 @@ class TrayWindows:
         self._ready = threading.Event()
         self._thread: threading.Thread | None = None
         self._root: tk.Tk | None = None
+        self._block_lock = threading.Lock()
+        self._open_block_subjects: set[str] = set()
+
+    def is_block_open(self, subject: str) -> bool:
+        key = subject.strip().lower()
+        with self._block_lock:
+            return key in self._open_block_subjects
 
     def start(self) -> None:
         if self._thread is not None:
@@ -99,7 +106,21 @@ class TrayWindows:
 
     def _open_block(self, notice: dict) -> None:
         details = format_block_details(notice)
+        subj_key = (details["subject"] or "").strip().lower()
+        with self._block_lock:
+            if subj_key in self._open_block_subjects:
+                return
+            self._open_block_subjects.add(subj_key)
+
         win = self._make_top(details["title"], 460, 260)
+
+        def on_destroy(event: tk.Event) -> None:
+            if event.widget is win:
+                with self._block_lock:
+                    self._open_block_subjects.discard(subj_key)
+
+        win.bind("<Destroy>", on_destroy)
+
         ttk.Label(win, text=f"🛡️ {details['title']}", font=("Segoe UI", 12, "bold")).pack(pady=(14, 8))
 
         frame = ttk.Frame(win, padding=10)
@@ -110,20 +131,26 @@ class TrayWindows:
 
         btns = ttk.Frame(win, padding=10)
         btns.pack(fill="x")
-        ttk.Button(
-            btns,
-            text=details["buttons"][0],
-            command=lambda: (win.destroy(), self._open_request("more_time", "")),
-        ).pack(side="left", padx=4)
-        ttk.Button(
-            btns,
-            text=details["buttons"][1],
-            command=lambda: (win.destroy(), self._open_request("unblock", details["subject"])),
-        ).pack(side="left", padx=4)
+        if details["can_request"] and details["buttons"]:
+            ttk.Button(
+                btns,
+                text=details["buttons"][0],
+                command=lambda: (win.destroy(), self._open_request("more_time", "")),
+            ).pack(side="left", padx=4)
+            ttk.Button(
+                btns,
+                text=details["buttons"][1],
+                command=lambda: (win.destroy(), self._open_request("unblock", details["subject"])),
+            ).pack(side="left", padx=4)
         ttk.Button(btns, text="Đóng", command=win.destroy).pack(side="right", padx=4)
 
     def _open_request(self, kind: str, subject: str) -> None:
-        title = "Xin thêm giờ" if kind == "more_time" else "Con nghĩ trang này bị chặn nhầm"
+        if kind == "more_time":
+            title = "Xin thêm giờ"
+        elif subject.strip().lower().endswith(".exe"):
+            title = "Con nghĩ ứng dụng này bị chặn nhầm"
+        else:
+            title = "Con nghĩ trang này bị chặn nhầm"
         win = self._make_top(title, 430, 240)
         ttk.Label(win, text=f"🙋 {title}", font=("Segoe UI", 11, "bold")).pack(pady=(12, 6))
 

@@ -1,12 +1,15 @@
 """Proxy DNS cục bộ (UDP + TCP) dùng dnslib để lọc và áp SafeSearch."""
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 
 from dnslib import A, AAAA, CNAME, QTYPE, RCODE, RR, DNSQuestion, DNSRecord
 from dnslib.server import BaseResolver, DNSLogger, DNSServer
 
 from ogk.agent.dnsfilter import DomainDecision
+
+log = logging.getLogger("ogk.agent")
 
 UPSTREAM_TIMEOUT_SEC = 3.0
 
@@ -30,18 +33,23 @@ class _ProxyResolver(BaseResolver):
 
     def _query_upstream(self, pkt: DNSRecord) -> DNSRecord:
         host, port = self.upstream
-        raw = pkt.send(host, port, tcp=False, timeout=UPSTREAM_TIMEOUT_SEC)
+        ipv6 = ":" in host
+        raw = pkt.send(host, port, tcp=False, timeout=UPSTREAM_TIMEOUT_SEC, ipv6=ipv6)
         reply = DNSRecord.parse(raw)
         if reply.header.tc:
-            raw = pkt.send(host, port, tcp=True, timeout=UPSTREAM_TIMEOUT_SEC)
+            raw = pkt.send(host, port, tcp=True, timeout=UPSTREAM_TIMEOUT_SEC, ipv6=ipv6)
             reply = DNSRecord.parse(raw)
         return reply
 
     def resolve(self, request: DNSRecord, handler) -> DNSRecord:
         qname = str(request.q.qname).rstrip(".").lower()
-        decision = self.decide(qname)
-        if self.on_query is not None:
-            self.on_query(qname, decision)
+        try:
+            decision = self.decide(qname)
+            if self.on_query is not None:
+                self.on_query(qname, decision)
+        except Exception:
+            log.exception("Lỗi xử lý truy vấn DNS %s", qname)
+            return _servfail(request)
 
         if decision.action == "block":
             reply = request.reply()
@@ -94,13 +102,34 @@ class DnsProxy:
 
     def start(self) -> None:
         logger = DNSLogger(logf=lambda s: None)
-        udp = DNSServer(self._resolver, address=self.host, port=self.port, tcp=False, logger=logger)
-        bound_port = udp.server.server_address[1]
-        try:
-            tcp = DNSServer(self._resolver, address=self.host, port=bound_port, tcp=True, logger=logger)
-        except Exception:
-            udp.server.server_close()
-            raise
+        if self.port != 0:
+            udp = DNSServer(self._resolver, address=self.host, port=self.port, tcp=False, logger=logger)
+            try:
+                tcp = DNSServer(self._resolver, address=self.host, port=self.port, tcp=True, logger=logger)
+            except Exception:
+                udp.server.server_close()
+                raise
+            bound_port = self.port
+        else:
+            # Trên Windows, cổng UDP ngẫu nhiên có thể rơi vào dải TCP excludedportrange (WinError 10013);
+            # bind TCP trước và thử lại tối đa 10 lần để tìm cổng rảnh cho cả UDP và TCP.
+            last_err: OSError | None = None
+            udp = tcp = None
+            bound_port = 0
+            for _ in range(10):
+                cand_tcp = DNSServer(self._resolver, address=self.host, port=0, tcp=True, logger=logger)
+                cand_port = cand_tcp.server.server_address[1]
+                try:
+                    cand_udp = DNSServer(self._resolver, address=self.host, port=cand_port, tcp=False, logger=logger)
+                except OSError as exc:
+                    cand_tcp.server.server_close()
+                    last_err = exc
+                    continue
+                udp, tcp, bound_port = cand_udp, cand_tcp, cand_port
+                break
+            if udp is None or tcp is None:
+                assert last_err is not None
+                raise last_err
         self.port = bound_port
         self._udp = udp
         self._tcp = tcp

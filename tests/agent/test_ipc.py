@@ -1,7 +1,6 @@
 """Kiểm thử IPC cục bộ giữa agent và tray UI (TDD)."""
 import queue
 import threading
-import time
 
 import httpx
 import pytest
@@ -19,39 +18,51 @@ def test_ensure_and_load_tray_token(tmp_path):
     assert token_file.exists()
     assert load_tray_token(tmp_path) == tok1
 
-    # Gọi lại không ghi đè token đã có
+    # D6: mỗi lần agent khởi động tạo token mới và ghi đè token cũ
     tok2 = ensure_tray_token(tmp_path)
-    assert tok2 == tok1
+    assert tok2 and tok2 != tok1
+    assert load_tray_token(tmp_path) == tok2
 
-    # File rỗng sẽ được cấp token mới
+    # File rỗng sẽ báo lỗi khi đọc qua load_tray_token
     token_file.write_text("   \n", encoding="utf-8")
-    tok3 = ensure_tray_token(tmp_path)
-    assert tok3 and tok3 != tok1
+    with pytest.raises(ValueError):
+        load_tray_token(tmp_path)
 
 
 def test_ipc_state_status_defaults_and_provider():
     state = IpcState()
+    assert state.boot_id
     s = state.status()
     assert set(s.keys()) == {
-        "state", "remaining_sec", "reason", "used_sec", "policy_version", "online", "child_name",
+        "state", "remaining_sec", "reason", "used_sec", "policy_version", "online", "child_name", "boot_id",
     }
+    assert s["boot_id"] == state.boot_id
 
     state.update_status(state="grace", remaining_sec=45, child_name="Bé An")
     s2 = state.status()
     assert s2["state"] == "grace"
     assert s2["remaining_sec"] == 45
     assert s2["child_name"] == "Bé An"
+    assert s2["boot_id"] == state.boot_id
     assert set(s2.keys()) == {
-        "state", "remaining_sec", "reason", "used_sec", "policy_version", "online", "child_name",
+        "state", "remaining_sec", "reason", "used_sec", "policy_version", "online", "child_name", "boot_id",
     }
 
     state.status_provider = lambda: {"state": "locked", "reason": "quota"}
     s3 = state.status()
     assert s3["state"] == "locked"
     assert s3["reason"] == "quota"
+    assert s3["boot_id"] == state.boot_id
     assert set(s3.keys()) == {
-        "state", "remaining_sec", "reason", "used_sec", "policy_version", "online", "child_name",
+        "state", "remaining_sec", "reason", "used_sec", "policy_version", "online", "child_name", "boot_id",
     }
+
+
+def test_ipc_state_boot_id_unique_per_instance():
+    s1 = IpcState()
+    s2 = IpcState()
+    assert s1.boot_id != s2.boot_id
+    assert s1.status()["boot_id"] != s2.status()["boot_id"]
 
 
 def test_ipc_state_notices_ring_and_validation():
@@ -105,6 +116,15 @@ def test_ipc_state_tray_seen_and_requests_queue():
         state.requests.get_nowait()
 
 
+def test_ipc_state_requests_queue_bounded_20():
+    state = IpcState()
+    for i in range(20):
+        state.requests.put({"kind": "more_time", "subject": "", "note": str(i)})
+    assert len(state.requests) == 20
+    with pytest.raises(queue.Full):
+        state.requests.put({"kind": "more_time", "subject": "", "note": "overflow"})
+
+
 def test_ipc_state_thread_safety():
     state = IpcState()
     errors: list[Exception] = []
@@ -115,7 +135,10 @@ def test_ipc_state_thread_safety():
                 state.push_notice("warning", f"T{idx}", f"M{j}")
                 state.update_status(used_sec=j)
                 state.tray_seen(float(j))
-                state.requests.put({"kind": "more_time", "subject": "", "note": str(j)})
+                try:
+                    state.requests.put({"kind": "more_time", "subject": "", "note": str(j)})
+                except queue.Full:
+                    pass
         except Exception as exc:  # pragma: no cover
             errors.append(exc)
 
@@ -126,7 +149,7 @@ def test_ipc_state_thread_safety():
         t.join()
     assert not errors
     assert len(state.notices(0)) == 100
-    assert len(state.requests) == 120
+    assert len(state.requests) == 20
 
 
 @pytest.fixture
@@ -173,6 +196,7 @@ def test_ipc_server_endpoints(ipc_server):
         assert data["state"] == "ok"
         assert data["remaining_sec"] == 2700
         assert data["child_name"] == "Bé An"
+        assert data["boot_id"] == state.boot_id
 
         # GET /notices?after=1
         r = client.get("/notices", params={"after": 1})
@@ -225,3 +249,16 @@ def test_ipc_server_endpoints(ipc_server):
         assert client.get("/rule-log").json() == []
         state.audit_provider = lambda: [{"action": "policy_updated", "actor": "parent", "ts": "2026-11-27T10:00:00Z"}]
         assert len(client.get("/rule-log").json()) == 1
+
+
+def test_ipc_server_requests_full_returns_429(ipc_server):
+    server, state, _ = ipc_server
+    base = f"http://127.0.0.1:{server.port}"
+    headers = {"X-OGK-Token": "secret-token-123"}
+    with httpx.Client(base_url=base, headers=headers, timeout=3.0) as client:
+        for i in range(20):
+            r = client.post("/requests", json={"kind": "more_time", "subject": "", "note": str(i)})
+            assert r.status_code == 201
+        r = client.post("/requests", json={"kind": "more_time", "subject": "", "note": "extra"})
+        assert r.status_code == 429
+        assert "đầy" in r.json()["error"].lower()

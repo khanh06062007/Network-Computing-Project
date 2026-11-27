@@ -2,7 +2,7 @@ import asyncio
 
 import jwt
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from ogk.server import clock
 from ogk.server.models import Command, Device
@@ -62,12 +62,15 @@ async def device_ws(websocket: WebSocket):
                     .where(Command.device_id == device_id, Command.delivered_at.is_(None))
                     .order_by(Command.id)
                 ))
-                if pending:
-                    now = clock.now()
-                    for cmd in pending:
-                        await websocket.send_json({"type": "command", "id": cmd.id, "kind": cmd.kind, "arg": cmd.arg})
-                        cmd.delivered_at = now
+                for cmd in pending:
+                    res = db.execute(
+                        update(Command)
+                        .where(Command.id == cmd.id, Command.delivered_at.is_(None))
+                        .values(delivered_at=clock.now())
+                    )
                     db.commit()
+                    if res.rowcount == 1:
+                        await websocket.send_json({"type": "command", "id": cmd.id, "kind": cmd.kind, "arg": cmd.arg})
 
             try:
                 msg = await asyncio.wait_for(websocket.receive(), timeout=1.0)

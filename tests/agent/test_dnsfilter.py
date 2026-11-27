@@ -145,3 +145,27 @@ def test_decide_domain_safesearch_variants_and_disabled():
     assert decide_domain("example.org", default_policy_body(), cats, set()) == DomainDecision(
         "allow", "allowed", None, None
     )
+
+
+def test_safesearch_excludes_non_search_google_tlds():
+    cats = CategoryDB()
+    p = _policy(safesearch=True)
+    for d in ("google.org", "www.google.org", "google.dev", "google.net"):
+        assert decide_domain(d, p, cats, set()) == DomainDecision("allow", "allowed", None, None)
+    for d in ("google.com", "google.vn", "www.google.com.vn", "google.co.uk"):
+        dec = decide_domain(d, p, cats, set())
+        assert dec.action == "safesearch" and dec.cname == "forcesafesearch.google.com"
+
+
+def test_safesearch_includes_youtube_nocookie_and_googleapis():
+    cats = CategoryDB()
+    p = _policy(safesearch=True)
+    for d in (
+        "youtube-nocookie.com",
+        "www.youtube-nocookie.com",
+        "youtubei.googleapis.com",
+        "youtube.googleapis.com",
+    ):
+        dec = decide_domain(d, p, cats, set())
+        assert dec == DomainDecision("safesearch", "safesearch", None, "restrict.youtube.com")
+

@@ -127,21 +127,28 @@ def revoke_device(device_id: int, request: Request, parent: Parent = Depends(req
 
 @router.post("/heartbeat")
 def heartbeat(body: HeartbeatIn, device: Device = Depends(current_device), db: Session = Depends(get_db)):
-    device.policy_version, device.quota_used_sec = body.policy_version, body.quota_used_sec
     now = clock.now()
+    pending = list(db.scalars(select(Command).where(Command.device_id == device.id, Command.delivered_at.is_(None))
+                              .order_by(Command.id)))
+    device.policy_version, device.quota_used_sec = body.policy_version, body.quota_used_sec
     day = now.astimezone(_VN_TZ).date().isoformat()
     db.execute(
         sqlite_insert(DailyUsage)
         .values(child_id=device.child_id, device_id=device.id, day=day, used_sec=body.quota_used_sec)
         .on_conflict_do_update(index_elements=["device_id", "day"], set_={"used_sec": body.quota_used_sec})
     )
-    pending = list(db.scalars(select(Command).where(Command.device_id == device.id, Command.delivered_at.is_(None))
-                              .order_by(Command.id)))
+    delivered = []
     for c in pending:
-        c.delivered_at = now
+        res = db.execute(
+            update(Command)
+            .where(Command.id == c.id, Command.delivered_at.is_(None))
+            .values(delivered_at=now)
+        )
+        if res.rowcount == 1:
+            delivered.append({"id": c.id, "kind": c.kind, "arg": c.arg})
     db.commit()
     return {"policy_version": latest(db, device.child_id).version,
-            "commands": [{"id": c.id, "kind": c.kind, "arg": c.arg} for c in pending],
+            "commands": delivered,
             "server_time": now}
 
 

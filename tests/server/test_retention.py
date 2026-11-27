@@ -76,3 +76,29 @@ def test_startup_purges_and_lifespan_stops_cleanly(settings, frozen_clock, monke
 
     with TestClient(app2, base_url="https://testserver") as c2:
         assert c2.get("/health").json() == {"status": "ok"}
+
+
+def test_retention_loop_survives_exception(settings, monkeypatch):
+    import threading
+    import time
+    from ogk.server import main, retention
+
+    calls = []
+    done = threading.Event()
+
+    def flaky_purge(db, now):
+        calls.append(len(calls) + 1)
+        if len(calls) == 2:
+            raise RuntimeError("lỗi tạm thời")
+        if len(calls) >= 3:
+            done.set()
+        return {"events": 0, "child_requests": 0, "daily_usage": 0, "audit_log": 0}
+
+    monkeypatch.setattr(main, "_PURGE_INTERVAL_SEC", 0.02)
+    monkeypatch.setattr(retention, "purge", flaky_purge)
+    app_flaky = create_app(settings)
+    with TestClient(app_flaky, base_url="https://testserver"):
+        assert done.wait(timeout=2.0), f"luồng nền không tiếp tục sau ngoại lệ, calls={calls}"
+        time.sleep(0.01)
+    assert len(calls) >= 3
+

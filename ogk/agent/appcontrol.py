@@ -1,7 +1,9 @@
-"""Kiểm soát ứng dụng: băm SHA-256 có cache, áp luật theo hash/tên/nhóm và quét tiến trình."""
+"""Kiểm soát ứng dụng: băm SHA-256 có cache LRU, kiểm tra vị trí bảo vệ và quét tiến trình."""
+from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 import hashlib
+import os
 from pathlib import Path
 import time
 from typing import Literal
@@ -12,6 +14,7 @@ import win32ts
 from ogk.common.policy import PROTECTED_PROCESSES, Policy, PolicyBody
 
 _CHUNK_SIZE = 65536
+_RETRY_KILL_SEC = 10.0
 
 
 def sha256_file(path: str | Path) -> str:
@@ -24,19 +27,25 @@ def sha256_file(path: str | Path) -> str:
 
 
 class HashCache:
-    """Bộ nhớ đệm SHA-256 theo (đường dẫn, kích thước, mtime)."""
+    """Bộ nhớ đệm LRU SHA-256 theo (đường dẫn, kích thước, mtime)."""
 
-    def __init__(self) -> None:
-        self._cache: dict[tuple[str, int, float], str] = {}
+    def __init__(self, max_size: int = 2048) -> None:
+        self._max_size = max_size
+        self._cache: OrderedDict[tuple[str, int, float], str] = OrderedDict()
 
     def get(self, path: str | Path) -> str:
         p = Path(path)
         st = p.stat()
         key = (str(p), st.st_size, st.st_mtime)
         digest = self._cache.get(key)
-        if digest is None:
-            digest = sha256_file(p)
+        if digest is not None:
+            self._cache.move_to_end(key)
+            return digest
+        digest = sha256_file(p)
+        if self._max_size > 0:
             self._cache[key] = digest
+            if len(self._cache) > self._max_size:
+                self._cache.popitem(last=False)
         return digest
 
     def __call__(self, path: str | Path) -> str:
@@ -50,17 +59,40 @@ class AppDecision:
     category: str | None = None
 
 
+def _in_dir(exe_path: str | Path, root: str | Path) -> bool:
+    if not root:
+        return False
+    exe_abs = os.path.normcase(os.path.abspath(os.fspath(exe_path)))
+    root_abs = os.path.normcase(os.path.abspath(os.fspath(root))).rstrip("\\/") + os.sep
+    return exe_abs.startswith(root_abs)
+
+
+def _is_protected(norm_name: str, exe_path: str | None, agent_dir: str | Path | None) -> bool:
+    if norm_name not in PROTECTED_PROCESSES or not exe_path:
+        return False
+    sys_root = os.environ.get("SystemRoot", r"C:\Windows")
+    if _in_dir(exe_path, sys_root):
+        return True
+    return agent_dir is not None and _in_dir(exe_path, agent_dir)
+
+
 def decide_app(
     name: str,
     sha256: str | None,
     policy: Policy | PolicyBody,
     exhausted: set[str],
+    exe_path: str | None = None,
+    *,
+    agent_dir: str | Path | None = None,
 ) -> AppDecision:
-    """Quyết định cho phép hay chặn tiến trình dựa trên danh sách bảo vệ, luật và ngân sách nhóm."""
+    """Quyết định cho phép hay chặn tiến trình dựa trên vị trí bảo vệ, luật và ngân sách nhóm."""
+    if exe_path is None and ("\\" in name or "/" in name):
+        exe_path = name
+
     norm_name = Path(name).name.lower()
     norm_sha = sha256.lower() if sha256 else None
 
-    if norm_name in PROTECTED_PROCESSES:
+    if _is_protected(norm_name, exe_path, agent_dir):
         return AppDecision("allow", "protected", None)
 
     rule = None
@@ -104,13 +136,21 @@ def _default_kill(pid: int) -> None:
         pass
 
 
-def _extract_proc(item) -> tuple[int | None, str | None, str | None]:
+def _extract_proc(item) -> tuple[int | None, str | None, str | None, float]:
     if isinstance(item, dict):
         info = item["info"] if "pid" not in item and isinstance(item.get("info"), dict) else item
-        return info.get("pid"), info.get("name"), info.get("exe")
+        ct = info.get("create_time")
+        return info.get("pid"), info.get("name"), info.get("exe"), float(ct) if ct is not None else 0.0
     if hasattr(item, "info") and isinstance(item.info, dict):
-        return item.info.get("pid"), item.info.get("name"), item.info.get("exe")
-    return getattr(item, "pid", None), getattr(item, "name", None), getattr(item, "exe", None)
+        ct = item.info.get("create_time")
+        return item.info.get("pid"), item.info.get("name"), item.info.get("exe"), float(ct) if ct is not None else 0.0
+    ct = getattr(item, "create_time", None)
+    return (
+        getattr(item, "pid", None),
+        getattr(item, "name", None),
+        getattr(item, "exe", None),
+        float(ct) if ct is not None else 0.0,
+    )
 
 
 class AppController:
@@ -127,6 +167,7 @@ class AppController:
         session_of: Callable[[int], int] = _default_session_of,
         kill: Callable[[int], None] = _default_kill,
         mono: Callable[[], float] = time.monotonic,
+        agent_dir: str | Path | None = None,
     ) -> None:
         self._policy = policy
         self._exhausted = exhausted
@@ -136,8 +177,10 @@ class AppController:
         self._session_of = session_of
         self._kill = kill
         self._mono = mono
+        self._agent_dir = agent_dir
         self._hashes = HashCache()
-        self._running: dict[int, tuple[str, str | None, float]] = {}
+        self._running: dict[tuple[int, float], tuple[str, str | None, float]] = {}
+        self._blocked: dict[tuple[int, float], tuple[str, str | None, float]] = {}
 
     def _hash_exe(self, exe: str | None) -> str | None:
         if not exe:
@@ -152,47 +195,75 @@ class AppController:
         policy = self._policy()
         exhausted = self._exhausted()
 
-        current: dict[int, tuple[str, str | None]] = {}
+        current: dict[tuple[int, float], tuple[str, str | None]] = {}
         for item in self._list_procs():
-            pid, name, exe = _extract_proc(item)
+            pid, name, exe, create_time = _extract_proc(item)
             if pid is None or not name:
                 continue
             if self._session_of(pid) == 0:
                 continue
-            current[pid] = (name, exe)
+            current[(pid, create_time)] = (name, exe)
 
-        # Phát sự kiện dừng cho các tiến trình không còn chạy
-        for pid in list(self._running):
-            if pid not in current:
-                old_name, _sha, start_mono = self._running.pop(pid)
+        # Phát sự kiện dừng cho các tiến trình đã thoát và dọn trạng thái đã chặn
+        for key in list(self._running):
+            if key not in current:
+                old_name, _sha, start_mono = self._running.pop(key)
                 dur = max(0, int(self._mono() - start_mono))
                 self._on_event("app_stop", old_name, dur)
+        for key in list(self._blocked):
+            if key not in current:
+                del self._blocked[key]
 
         active: set[str] = set()
-        for pid, (name, exe) in current.items():
-            if pid not in self._running:
-                sha = self._hash_exe(exe)
-                decision = decide_app(name, sha, policy, exhausted)
+        for key, (name, exe) in current.items():
+            pid = key[0]
+            if key in self._blocked:
+                _old_name, sha, last_kill = self._blocked[key]
+                decision = decide_app(
+                    name, sha, policy, exhausted, exe_path=exe, agent_dir=self._agent_dir
+                )
                 if decision.action == "block":
-                    self._kill(pid)
-                    self._on_event("blocked_app", name, 0)
-                    self._on_block(name, decision)
+                    now = self._mono()
+                    if now - last_kill >= _RETRY_KILL_SEC:
+                        self._kill(pid)
+                        self._blocked[key] = (name, sha, now)
                 else:
-                    self._running[pid] = (name, sha, self._mono())
+                    del self._blocked[key]
+                    self._running[key] = (name, sha, self._mono())
                     self._on_event("app_start", name, 0)
                     if decision.category is not None:
                         active.add(decision.category)
-            else:
-                _old_name, sha, start_mono = self._running[pid]
-                decision = decide_app(name, sha, policy, exhausted)
+            elif key in self._running:
+                _old_name, sha, start_mono = self._running[key]
+                decision = decide_app(
+                    name, sha, policy, exhausted, exe_path=exe, agent_dir=self._agent_dir
+                )
                 if decision.action == "block":
-                    dur = max(0, int(self._mono() - start_mono))
+                    now = self._mono()
+                    dur = max(0, int(now - start_mono))
                     self._kill(pid)
                     self._on_event("app_stop", name, dur)
                     self._on_event("blocked_app", name, 0)
                     self._on_block(name, decision)
-                    del self._running[pid]
+                    del self._running[key]
+                    self._blocked[key] = (name, sha, now)
                 elif decision.category is not None:
                     active.add(decision.category)
+            else:
+                sha = self._hash_exe(exe)
+                decision = decide_app(
+                    name, sha, policy, exhausted, exe_path=exe, agent_dir=self._agent_dir
+                )
+                if decision.action == "block":
+                    now = self._mono()
+                    self._kill(pid)
+                    self._on_event("blocked_app", name, 0)
+                    self._on_block(name, decision)
+                    self._blocked[key] = (name, sha, now)
+                else:
+                    self._running[key] = (name, sha, self._mono())
+                    self._on_event("app_start", name, 0)
+                    if decision.category is not None:
+                        active.add(decision.category)
 
         return active
