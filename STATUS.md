@@ -15,10 +15,39 @@ Mỗi lỗi: **viết test tái hiện trước (thấy fail), rồi sửa (th�
 
 | WP | Trạng thái | Ghi chú |
 |---|---|---|
-| WP-A | DONE (chờ review) | Đã sửa **A7, A8** (A1–A8 xong). File: `ogk/agent/netconfig.py`, `tests/agent/test_netconfig.py`. Test mới: `test_a7_dhcp_adapter_ignores_dhcp_nameserver_and_restores_dhcp`, `test_a7_static_ipv4_ipv6_reads_nameserver_with_unbraced_guid_and_restores_static`, `test_a8_vietnamese_adapter_name_and_utf8_encoding`. `.venv\Scripts\python -m pytest -q tests/agent/test_netconfig.py tests/agent/test_appcontrol.py` → 33 passed; `.venv\Scripts\python scripts/eval_dns.py` → 50/50 (100.0%), dương tính giả 0/20; toàn bộ `.venv\Scripts\python -m pytest -q` → 280 passed. Không lệch hợp đồng (`current_dns` thêm tham số từ khóa `*, reg=winreg` giữ mặc định `winreg`). |
-| WP-B | DONE (chờ review) | Đã sửa **B4** (B1–B4 xong). File: `ogk/agent/appcontrol.py`, `tests/agent/test_appcontrol.py`. Test mới: `test_b4_fake_svchost_in_windows_temp_blocked_by_sha256_and_name`, `test_b4_real_system32_protected_even_with_name_rule_but_sha256_beats_protected`, `test_b4_explorer_exact_path_protected_and_temp_explorer_blocked` (và cập nhật `test_b1_renamed_protected_process_outside_system_root_is_blocked`). `.venv\Scripts\python -m pytest -q tests/agent/test_netconfig.py tests/agent/test_appcontrol.py` → 33 passed; toàn bộ `.venv\Scripts\python -m pytest -q` → 280 passed. Không lệch hợp đồng. |
+| WP-A | CHANGES (vòng 3) | A1–A8 đạt (`e956a92`). Còn **A9, A10**. |
+| WP-B | CHANGES (vòng 3) | B2–B4 đạt; thứ tự ưu tiên đổi lại theo NT6 → **B5**. |
 | WP-C | MERGED (`6b72e76`) | C1–C7 đạt. Ghi chú nhỏ: test C4 chưa thật sự tái hiện race (code đúng) — không bắt buộc sửa. |
 | WP-D | MERGED (`6b72e76`) | D1–D6 đạt. D7 (tray đọc lại token khi 401) chuyển vào WP-G. |
+
+### Vòng 3 — review `e956a92` (viết test tái hiện trước)
+
+**WP-G**
+- **G1 (Critical)** Trẻ kill tray liên tục → `paused=True` vĩnh viễn (dòng ~256 ngừng khởi chạy lại khi đã paused). Sửa: khi paused vẫn khởi chạy lại tray mỗi 60 s và tự bỏ paused khi thấy heartbeat; chỉ tính 1 lần thất bại khi `launch()` trả True mà tray vẫn không xuất hiện; khi paused: heartbeat gửi `status="paused"` (server cần chấp nhận giá trị này — sửa `HeartbeatIn` trong `routes_devices.py`) và dashboard hiện cảnh báo đỏ "Tray bị tắt — đang tạm dừng áp luật" trên trang chi tiết trẻ. Sửa test `test_runner.py` đang khẳng định hành vi sai.
+- **G2 (Important)** Idle giả mạo: process bất kỳ của trẻ đọc token và POST `/heartbeat {"idle_sec": 99999}` → không đếm giờ. Sửa: agent ghi nhớ PID tray do chính nó khởi chạy; IPC chỉ nhận `idle_sec` khi PID của peer TCP (tra bằng `psutil.net_connections(kind="tcp")` theo cổng nguồn) là PID đó hoặc con của nó; khác → bỏ qua `idle_sec` và không tính là tray còn sống, ghi sự kiện `unlock_request` subject `ipc_spoof` (tối đa 1 lần/10 phút). Chế độ console: PID là `Popen.pid`; `--no-tray` thì nhận mọi peer (chỉ dùng để thử).
+- **G3 (Important)** Agent mới ghép đôi chưa có chính sách → áp mặc định 07–21 → khóa ngay trước lần đồng bộ đầu (Claude Code thấy khi chạy thật). Sửa: `run_forever` gọi `sync()` một lần (timeout ngắn) **trước** vòng tick.
+- **G4 (Important)** Sau khi Windows tắt máy/crash, DNS còn 127.0.0.1; lần start sau `current_dns()` trả `[]` và **ghi đè** `saved_dns` → mất DNS tĩnh gốc. Sửa: cờ `dns_redirected` trong store; khi cờ còn thì dùng lại `saved_dns` cũ; xóa cờ sau khi restore thành công. Service thêm `SvcShutdown` → restore DNS. Console: restore trong `finally`.
+- **G5 (Important)** Upstream DNS trên máy DHCP luôn là 1.1.1.1 (gửi truy vấn cho bên thứ ba, hỏng tên miền LAN). Sửa: `upstream_from` ưu tiên DNS DHCP hiện hành (`DhcpNameServer`) — xem **A9**.
+- **G6 (Important)** `blocked_domain` dùng tên đầy đủ (`www.facebook.com`) làm subject và khóa throttle → sai ràng buộc "tên miền cấp hai", và một trang mở ra nhiều notice. Dùng `registered_domain` cho cả subject và khóa throttle.
+- **G7 (Minor)** `run` không có `--dns` vẫn bind cổng 53 → chỉ bật DNS proxy khi có `--dns` hoặc `--dns-port`.
+- **G8 (Minor)** Service: `dns_v4.start()` lỗi (cổng 53 bận) → ghi log + sự kiện, service vẫn chạy phần còn lại (không crash vòng lặp restart).
+- **G9 (Minor)** `agent_dir`: thêm cả `Path(sys._base_executable).parent` để python thật của agent/tray được bảo vệ.
+- **G10 (Minor)** `child_name` và email phụ huynh: lấy từ `GET /devices/me` (server trả thêm `child_name`, `parent_email` — sửa `routes_devices.py`), lưu store, dùng cho `rule_by` = "Bố/mẹ (email)" và status.
+- **G11 (Minor)** Lệnh `wipe` **không** reset bộ đếm quota hôm nay (đó là dữ liệu áp luật, không phải báo cáo; reset sẽ cho trẻ thêm giờ) — chỉ xóa hàng đợi sự kiện và `cat:*` của các ngày trước hôm nay. Thêm `Limiter` không cần sửa field private. Các dict throttle (`_domain_log_at`, `_domain_block_at`, `_known_requests`) giới hạn kích thước (xóa mục cũ > 1 giờ).
+- **G12 (Minor)** Firefox DoH policy thêm `Locked=1`; `wsclient` chỉ reset backoff sau khi kết nối sống ≥ 30 s; sửa test vô nghĩa `assert sys.platform == "win32" or True`; test (f) kiểm phản hồi thật của proxy.
+
+**WP-E**
+- **E1 (Important)** `child_detail.html`: tên trẻ nhúng vào `confirm('...')` → XSS và tên có dấu `'` làm hộp xác nhận lỗi → **xóa dữ liệu không cần xác nhận**. Dùng `hx-confirm` hoặc `data-name` + JS đọc thuộc tính. Test với tên `O'Neil` và `a');alert(1)//`.
+- **E2 (Minor)** Mọi thời gian hiển thị theo giờ Việt Nam (Asia/Ho_Chi_Minh), không phải UTC ("Hoạt động cuối" đang hiện 01:07 thay vì 08:07).
+- **E3 (Minor)** Phiên child-view vào trang phụ huynh → chuyển hướng về trang của trẻ thay vì JSON 403; bỏ truy vấn `pending_count` thừa (`router.py:373`); lưới lịch hỗ trợ chạm-kéo trên điện thoại (pointer events).
+- **E4 (Minor)** Hiển thị cảnh báo "tray bị tắt / tạm dừng áp luật" (đi cùng G1).
+
+**WP-A**
+- **A9 (Important)** `upstream_from`: dùng DNS do DHCP cấp (`DhcpNameServer`, IPv4 trước) làm upstream khi adapter dùng DHCP; `saved` vẫn để `[]` cho DHCP để restore về DHCP. Chỉ fallback `1.1.1.1` khi không có gì.
+- **A10 (Minor)** Firefox `DNSOverHTTPS` thêm `Locked=1` (nếu hàm nằm ở netconfig).
+
+**WP-B**
+- **B5 (Important — quyết định của người điều phối theo NT6)** Thứ tự: **(1) protected theo vị trí** (System32/SysWOW64/explorer.exe/agent_dir + tên thuộc `PROTECTED_PROCESSES`) → luôn allow, kể cả có luật sha256; **(2)** luật sha256; **(3)** luật tên; **(4)** danh mục. Bản sao đổi tên nằm ngoài các thư mục đó vẫn bị chặn bằng sha256 (B4 giữ nguyên). Sửa test `test_b4_..._sha256_beats_protected` cho đúng thứ tự mới.
 
 ### Vòng 2 — còn lại (viết test tái hiện trước)
 - **A7 (Important)** Bản sửa A4 gây lỗi mới: `Get-DnsClientServerAddress` trả cả DNS do DHCP cấp, nên `restore_dns` ghi chúng thành **static** → laptop sang mạng khác mất DNS. Phải phân biệt static/DHCP: đọc registry `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{GUID}\NameServer` (static; rỗng = DHCP) và `Tcpip6\...` tương ứng, ghép tên adapter qua `Get-NetAdapter | Select Name, InterfaceGuid`; adapter DHCP lưu `[]` → khôi phục `source=dhcp`. Test với adapter DHCP + adapter static.
@@ -60,8 +89,8 @@ Mỗi lỗi: **viết test tái hiện trước (thấy fail), rồi sửa (th�
 
 | WP | Nội dung | Phụ thuộc | Trạng thái |
 |---|---|---|---|
-| WP-G | Ghép nối agent: DNS proxy + app control + ngân sách + IPC + WebSocket + tray watchdog + wipe (mục WP-G trong kế hoạch) **+ D7** | interface A/B/D đã chốt → **làm ngay được** (song song với A7/A8/B4) | DONE (chờ review) — Files: `ogk/agent/store.py`, `budgets.py`, `winsys.py`, `wsclient.py`, `runner.py`, `__main__.py`, `service.py`, `ogk/tray/app.py`, `scripts/install_agent.ps1`, `tests/agent/test_runner.py`, `test_wsclient.py`, `test_integration.py`, `tests/tray/test_tray_logic.py`. Test: `.venv\Scripts\python -m pytest tests/agent/ tests/tray/ -v` → 161 passed; toàn bộ `.venv\Scripts\python -m pytest -q` → 280 passed. Lệch/lưu ý: (1) `install_agent.ps1` gọi `set_browser_doh_policy(True)` khi cài và `(False)` khi gỡ (ngược chiều với bản nháp kế hoạch nhưng khớp hiện thực `netconfig.py` nơi `True` là đặt policy tắt DoH); (2) `build_agent` truyền `agent_dir=Path(sys.executable).parent` (thư mục `.venv\Scripts`, lưu ý `sys._base_executable` có thể ở thư mục Python gốc khi chạy trong venv). |
-| WP-E | Dashboard web Jinja2 + HTMX (mục WP-E) | C MERGED → **làm ngay được** | DONE (chờ review) — Files: `ogk/server/web/__init__.py`, `ogk/server/web/router.py`, `ogk/server/web/static/htmx.min.js` (cục bộ 50.917 B, không CDN), `ogk/server/templates/*.html` + `partials/*.html`, `ogk/server/main.py`, `tests/server/test_web.py`. Test: `.venv\Scripts\python -m pytest tests/server/test_web.py -q` → 10 passed; `tests/server -q` → 107 passed; toàn bộ `.venv\Scripts\python -m pytest -q` → 280 passed. Không lệch hợp đồng. |
+| WP-G | Ghép nối agent (mục WP-G trong kế hoạch) + D7 | — | **CHANGES** — chạy thật đạt: DNS chặn/SafeSearch/DoH, IPC, yêu cầu → duyệt → +15' tới agent (`e956a92`). Còn **G1–G12**. |
+| WP-E | Dashboard web Jinja2 + HTMX | — | **CHANGES** — giao diện đạt, htmx khớp SRI 2.0.4. Còn **E1–E4**. |
 | WP-F | TLS + ghim chứng chỉ, AES-GCM, DPAPI, PRIVACY.md, PROTOCOL.md, ACCEPTANCE.md | E, G MERGED | TODO |
 | WP-H | Đóng gói `OGK.exe` (PyInstaller) + script demo để người dùng test | F MERGED | TODO |
 
