@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Đăng nhập phụ huynh — OGK{% endblock %}
+{% block content %}
+<div class="card" style="max-width:440px;margin:24px auto;">
+  <h1>Đăng nhập phụ huynh</h1>
+  <form method="post" action="/web/login" class="grid">
+    <div>
+      <label for="email">Email</label>
+      <input id="email" type="email" name="email" value="{{ email|default('') }}" required autocomplete="email">
+    </div>
+    <div>
+      <label for="password">Mật khẩu</label>
+      <input id="password" type="password" name="password" required autocomplete="current-password">
+    </div>
+    <button type="submit" class="btn">Đăng nhập</button>
+  </form>
+  <p class="muted" style="margin-top:14px;">
+    Chưa có tài khoản? <a href="/web/register">Đăng ký phụ huynh</a> ·
+    <a href="/web/child-login">Đăng nhập góc của trẻ</a>
+  </p>
+</div>
+{% endblock %}

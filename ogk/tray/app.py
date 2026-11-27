@@ -8,6 +8,9 @@ from typing import Literal
 
 import httpx
 
+from ogk.agent.config import AgentSettings
+from ogk.agent.ipc import load_tray_token
+
 log = logging.getLogger("ogk.tray")
 
 STARTUP_NOTICE_TEXT = "OGK đang hỗ trợ con dùng máy..."
@@ -201,51 +204,60 @@ def format_rule_log(entries: list[dict]) -> list[str]:
     return lines
 
 
+def _default_token_loader() -> str:
+    return load_tray_token(AgentSettings().data)
+
+
 class IpcClient:
     """Client HTTP gọi về agent tại 127.0.0.1 kèm header X-OGK-Token."""
 
-    def __init__(self, base_url: str, token: str, client: httpx.Client | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        token: str,
+        client: httpx.Client | None = None,
+        *,
+        token_loader: Callable[[], str] | None = None,
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._headers = {"X-OGK-Token": token}
         self._owns_client = client is None
         self._client = client or httpx.Client(base_url=self._base_url, timeout=5.0)
+        self._token_loader = token_loader or _default_token_loader
 
     def _url(self, path: str) -> str:
         return path if str(self._client.base_url) else f"{self._base_url}{path}"
 
-    def get_status(self) -> dict:
-        r = self._client.get(self._url("/status"), headers=self._headers)
+    def _request(self, method: str, path: str, **kwargs) -> httpx.Response:
+        r = self._client.request(method, self._url(path), headers=self._headers, **kwargs)
+        if r.status_code == 401 and self._token_loader is not None:
+            try:
+                new_token = self._token_loader()
+            except (OSError, ValueError):
+                new_token = ""
+            if new_token:
+                self._headers["X-OGK-Token"] = new_token
+                r = self._client.request(method, self._url(path), headers=self._headers, **kwargs)
         r.raise_for_status()
-        return r.json()
+        return r
+
+    def get_status(self) -> dict:
+        return self._request("GET", "/status").json()
 
     def get_notices(self, after: int = 0) -> list[dict]:
-        r = self._client.get(self._url("/notices"), params={"after": after}, headers=self._headers)
-        r.raise_for_status()
-        return r.json()
+        return self._request("GET", "/notices", params={"after": after}).json()
 
     def post_heartbeat(self, idle_sec: float | None) -> dict:
-        r = self._client.post(self._url("/heartbeat"), json={"idle_sec": idle_sec}, headers=self._headers)
-        r.raise_for_status()
-        return r.json()
+        return self._request("POST", "/heartbeat", json={"idle_sec": idle_sec}).json()
 
     def post_request(self, kind: str, subject: str = "", note: str = "") -> dict:
-        r = self._client.post(
-            self._url("/requests"),
-            json={"kind": kind, "subject": subject, "note": note},
-            headers=self._headers,
-        )
-        r.raise_for_status()
-        return r.json()
+        return self._request("POST", "/requests", json={"kind": kind, "subject": subject, "note": note}).json()
 
     def get_report(self) -> dict:
-        r = self._client.get(self._url("/report"), headers=self._headers)
-        r.raise_for_status()
-        return r.json()
+        return self._request("GET", "/report").json()
 
     def get_rule_log(self) -> list[dict]:
-        r = self._client.get(self._url("/rule-log"), headers=self._headers)
-        r.raise_for_status()
-        return r.json()
+        return self._request("GET", "/rule-log").json()
 
     def close(self) -> None:
         if self._owns_client:

@@ -1,0 +1,274 @@
+{% extends "base.html" %}
+{% block title %}Chính sách của {{ child.name }} — OGK{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="row-actions" style="justify-content:space-between;">
+    <div>
+      <h1 style="margin-bottom:4px;">Chính sách: {{ child.name }}</h1>
+      <p class="muted" style="margin:0;">Phiên bản hiện tại: v{{ version }}</p>
+    </div>
+    <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}">← Quay lại chi tiết</a>
+  </div>
+</div>
+
+<form method="post" action="/web/children/{{ child.id }}/policy">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <div class="card">
+    <h2>Hạn mức thời gian &amp; An toàn</h2>
+    <div class="grid grid-3">
+      <div>
+        <label for="weekday_quota_min">Ngày thường (phút/ngày)</label>
+        <input id="weekday_quota_min" type="number" name="weekday_quota_min" min="0" max="1440"
+               value="{{ pol.weekday_quota_min }}" required>
+      </div>
+      <div>
+        <label for="weekend_quota_min">Cuối tuần (phút/ngày)</label>
+        <input id="weekend_quota_min" type="number" name="weekend_quota_min" min="0" max="1440"
+               value="{{ pol.weekend_quota_min }}" required>
+      </div>
+      <div>
+        <label for="offline_grace_days">Số ngày ngoại tuyến tối đa</label>
+        <input id="offline_grace_days" type="number" name="offline_grace_days" min="1" max="30"
+               value="{{ pol.offline_grace_days }}" required>
+      </div>
+    </div>
+    <div style="margin-top:12px;">
+      <label style="display:flex;align-items:center;gap:8px;font-weight:600;">
+        <input type="checkbox" name="safesearch" {% if pol.safesearch %}checked{% endif %} style="width:auto;">
+        Bật SafeSearch (Google, Bing, YouTube, DuckDuckGo)
+      </label>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row-actions" style="justify-content:space-between;margin-bottom:8px;">
+      <h2 style="margin:0;">Lịch cho phép sử dụng (7×48 ô · 30 phút/ô)</h2>
+      <div class="row-actions">
+        <button type="button" class="btn btn-sm btn-outline" onclick="setSchedPreset('default')">Mặc định (07–21h)</button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="setSchedPreset('school')">Giờ học</button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="setSchedPreset('all')">Cả ngày</button>
+        <button type="button" class="btn btn-sm btn-outline" onclick="setSchedPreset('none')">Khóa hết</button>
+      </div>
+    </div>
+    <p class="muted">Nhấp hoặc kéo chuột trên các ô xanh (cho phép) / xám (khóa).</p>
+    <div class="sched-wrap">
+      <table class="sched-table" id="sched-grid">
+        <thead>
+          <tr>
+            <th class="sched-day">Ngày</th>
+            {% for h in range(24) %}
+              <th colspan="2" class="sched-hr">{{ "%02d" | format(h) }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in range(7) %}
+            {% set row_str = pol.schedule[d] if pol.schedule and pol.schedule|length > d else ("0" * 48) %}
+            <tr>
+              <td class="sched-day">{{ day_names[d] }}</td>
+              {% for s in range(48) %}
+                <td class="sched-cell {% if row_str[s] == '1' %}on{% endif %}"
+                    data-day="{{ d }}" data-slot="{{ s }}"
+                    title="{{ day_names[d] }} {{ '%02d:%02d' | format(s // 2, (s % 2) * 30) }}"></td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% for d in range(7) %}
+      <input type="hidden" id="schedule_{{ d }}" name="schedule_{{ d }}"
+             value="{{ pol.schedule[d] if pol.schedule and pol.schedule|length > d else ('0' * 48) }}">
+    {% endfor %}
+  </div>
+
+  <div class="card">
+    <h2>Nhóm nội dung &amp; Ngân sách thời gian</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Nhóm</th><th>Hành động</th><th>Ngân sách (phút/ngày nếu Giới hạn)</th></tr></thead>
+        <tbody>
+          {% for cat in categories %}
+            {% set act = pol.category_actions.get(cat, 'allow') %}
+            {% set bud = pol.category_budgets_min.get(cat, '') %}
+            <tr>
+              <td><strong>{{ category_labels[cat] }}</strong> <span class="muted">({{ cat }})</span></td>
+              <td>
+                <select name="cat_action_{{ cat }}">
+                  <option value="allow" {% if act == 'allow' %}selected{% endif %}>Cho phép</option>
+                  <option value="limit" {% if act == 'limit' %}selected{% endif %}>Giới hạn phút</option>
+                  <option value="block" {% if act == 'block' %}selected{% endif %}>Chặn</option>
+                </select>
+              </td>
+              <td>
+                <input type="number" name="cat_budget_{{ cat }}" min="0" max="1440" value="{{ bud }}" placeholder="vd: 45">
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row-actions" style="justify-content:space-between;margin-bottom:8px;">
+      <h2 style="margin:0;">Luật ứng dụng riêng</h2>
+      <button type="button" class="btn btn-sm btn-outline" onclick="addAppRow()">+ Thêm dòng</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tên tệp (.exe)</th><th>SHA-256 (tùy chọn)</th><th>Hành động</th><th>Nhóm</th><th></th></tr></thead>
+        <tbody id="app-rules-body">
+          {% for r in pol.app_rules %}
+            <tr>
+              <td><input type="text" name="app_name" value="{{ r.name }}" placeholder="roblox.exe"></td>
+              <td><input type="text" name="app_sha256" value="{{ r.sha256 or '' }}" placeholder="64 ký tự hex"></td>
+              <td>
+                <select name="app_action">
+                  <option value="block" {% if r.action == 'block' %}selected{% endif %}>Chặn</option>
+                  <option value="allow" {% if r.action == 'allow' %}selected{% endif %}>Cho phép</option>
+                </select>
+              </td>
+              <td>
+                <select name="app_category">
+                  <option value="">-- Không --</option>
+                  {% for cat in categories %}
+                    <option value="{{ cat }}" {% if r.category == cat %}selected{% endif %}>{{ category_labels[cat] }}</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td><button type="button" class="btn btn-sm btn-outline" onclick="this.closest('tr').remove()">Xóa</button></td>
+            </tr>
+          {% endfor %}
+          <tr>
+            <td><input type="text" name="app_name" placeholder="vd: game.exe"></td>
+            <td><input type="text" name="app_sha256" placeholder="tùy chọn"></td>
+            <td>
+              <select name="app_action">
+                <option value="block">Chặn</option>
+                <option value="allow">Cho phép</option>
+              </select>
+            </td>
+            <td>
+              <select name="app_category">
+                <option value="">-- Không --</option>
+                {% for cat in categories %}
+                  <option value="{{ cat }}">{{ category_labels[cat] }}</option>
+                {% endfor %}
+              </select>
+            </td>
+            <td><button type="button" class="btn btn-sm btn-outline" onclick="this.closest('tr').remove()">Xóa</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid grid-2">
+    <div class="card">
+      <div class="row-actions" style="justify-content:space-between;margin-bottom:8px;">
+        <h2 style="margin:0;">Luật tên miền riêng</h2>
+        <button type="button" class="btn btn-sm btn-outline" onclick="addDomainRow()">+ Thêm dòng</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tên miền</th><th>Hành động</th><th></th></tr></thead>
+          <tbody id="domain-rules-body">
+            {% for r in pol.domain_rules %}
+              <tr>
+                <td><input type="text" name="domain_name" value="{{ r.domain }}"></td>
+                <td>
+                  <select name="domain_action">
+                    <option value="block" {% if r.action == 'block' %}selected{% endif %}>Chặn</option>
+                    <option value="allow" {% if r.action == 'allow' %}selected{% endif %}>Cho phép</option>
+                  </select>
+                </td>
+                <td><button type="button" class="btn btn-sm btn-outline" onclick="this.closest('tr').remove()">Xóa</button></td>
+              </tr>
+            {% endfor %}
+            <tr>
+              <td><input type="text" name="domain_name" placeholder="vd: youtube.com"></td>
+              <td>
+                <select name="domain_action">
+                  <option value="block">Chặn</option>
+                  <option value="allow">Cho phép</option>
+                </select>
+              </td>
+              <td><button type="button" class="btn btn-sm btn-outline" onclick="this.closest('tr').remove()">Xóa</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Tên miền trường học (luôn cho phép)</h2>
+      <p class="muted">Mỗi dòng 1 tên miền (tối đa 20), không bao giờ bị chặn.</p>
+      <textarea name="school_domains" rows="6" placeholder="moet.gov.vn&#10;hcmus.edu.vn">{{ pol.school_domains | join('\n') }}</textarea>
+    </div>
+  </div>
+
+  <button type="submit" class="btn" style="width:100%;padding:12px;">Lưu &amp; Ký chính sách mới</button>
+</form>
+
+<script>
+(function() {
+  var painting = null;
+  var grid = document.getElementById("sched-grid");
+  function syncSched() {
+    for (var d = 0; d < 7; d++) {
+      var cells = grid.querySelectorAll('td.sched-cell[data-day="' + d + '"]');
+      var s = "";
+      for (var i = 0; i < cells.length; i++) {
+        s += cells[i].classList.contains("on") ? "1" : "0";
+      }
+      document.getElementById("schedule_" + d).value = s;
+    }
+  }
+  grid.addEventListener("mousedown", function(e) {
+    if (!e.target.classList.contains("sched-cell")) return;
+    painting = !e.target.classList.contains("on");
+    e.target.classList.toggle("on", painting);
+    syncSched();
+  });
+  grid.addEventListener("mouseover", function(e) {
+    if (painting === null || !e.target.classList.contains("sched-cell")) return;
+    e.target.classList.toggle("on", painting);
+    syncSched();
+  });
+  document.addEventListener("mouseup", function() { painting = null; });
+  grid.addEventListener("click", function(e) {
+    if (!e.target.classList.contains("sched-cell")) return;
+    syncSched();
+  });
+
+  window.setSchedPreset = function(mode) {
+    var pat = "0".repeat(48);
+    if (mode === "all") pat = "1".repeat(48);
+    else if (mode === "default") pat = "0".repeat(14) + "1".repeat(28) + "0".repeat(6);
+    else if (mode === "school") pat = "0".repeat(14) + "1".repeat(9) + "0".repeat(4) + "1".repeat(7) + "0".repeat(14);
+    for (var d = 0; d < 7; d++) {
+      var cells = grid.querySelectorAll('td.sched-cell[data-day="' + d + '"]');
+      for (var i = 0; i < cells.length; i++) {
+        cells[i].classList.toggle("on", pat[i] === "1");
+      }
+    }
+    syncSched();
+  };
+
+  window.addAppRow = function() {
+    var tbody = document.getElementById("app-rules-body");
+    var tr = tbody.lastElementChild.cloneNode(true);
+    tr.querySelectorAll("input").forEach(function(inp) { inp.value = ""; });
+    tbody.appendChild(tr);
+  };
+  window.addDomainRow = function() {
+    var tbody = document.getElementById("domain-rules-body");
+    var tr = tbody.lastElementChild.cloneNode(true);
+    tr.querySelectorAll("input").forEach(function(inp) { inp.value = ""; });
+    tbody.appendChild(tr);
+  };
+})();
+</script>
+{% endblock %}

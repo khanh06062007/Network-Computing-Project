@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Danh sách con — OGK{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Danh sách trẻ</h1>
+  <p class="muted">Tài khoản phụ huynh: {{ parent.email }}</p>
+  {% if children %}
+    <div class="grid grid-2">
+      {% for c in children %}
+        <div class="card" style="margin-bottom:0;">
+          <h3 style="margin-bottom:6px;"><a href="/web/children/{{ c.id }}">{{ c.name }}</a></h3>
+          <p class="muted" style="margin:0 0 10px;">Mã trẻ: #{{ c.id }} · Năm sinh: {{ c.birth_year }}</p>
+          <div class="row-actions">
+            <a class="btn btn-sm" href="/web/children/{{ c.id }}">Quản lý</a>
+            <a class="btn btn-sm btn-outline" href="/web/children/{{ c.id }}/policy">Chính sách</a>
+            <a class="btn btn-sm btn-outline" href="/web/children/{{ c.id }}/requests">Yêu cầu</a>
+            <a class="btn btn-sm btn-outline" href="/web/children/{{ c.id }}/report">Báo cáo</a>
+            <a class="btn btn-sm btn-outline" href="/web/child/{{ c.id }}">Giao diện trẻ</a>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="muted">Chưa có hồ sơ trẻ nào. Hãy thêm hồ sơ đầu tiên bên dưới.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Thêm hồ sơ trẻ</h2>
+  <form method="post" action="/web/children" class="grid grid-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div>
+      <label for="name">Tên trẻ</label>
+      <input id="name" type="text" name="name" maxlength="50" required placeholder="Ví dụ: Bé An">
+    </div>
+    <div>
+      <label for="birth_year">Năm sinh</label>
+      <input id="birth_year" type="number" name="birth_year" value="{{ default_year }}" min="2005" max="2030" required>
+    </div>
+    <div>
+      <button type="submit" class="btn">Thêm trẻ</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

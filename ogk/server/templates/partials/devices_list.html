@@ -1,0 +1,26 @@
+<div id="devices-section">
+  {% if cmd_msg %}<div class="alert alert-ok">{{ cmd_msg }}</div>{% endif %}
+  {% if devices %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Thiết bị</th>
+            <th>Trạng thái</th>
+            <th>Hoạt động cuối</th>
+            <th>Chính sách</th>
+            <th>Đã dùng hôm nay</th>
+            <th>Điều khiển</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for d in devices %}
+            {% include "partials/device_row.html" %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="muted">Chưa có thiết bị nào được ghép.</p>
+  {% endif %}
+</div>

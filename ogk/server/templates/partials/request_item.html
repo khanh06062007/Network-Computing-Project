@@ -1,0 +1,33 @@
+<div class="card" id="request-{{ req.id }}" style="margin-bottom:10px;">
+  <div class="row-actions" style="justify-content:space-between;">
+    <div>
+      <strong>
+        {% if req.kind == "more_time" %}⏱️ Xin thêm giờ{% else %}🔓 Xin mở chặn: {{ req.subject }}{% endif %}
+      </strong>
+      <span class="muted">· {{ req.created_at | vn_time }}</span>
+    </div>
+    <div>
+      {% if req.status == "pending" %}
+        <span class="badge badge-warn">Chờ duyệt</span>
+      {% elif req.status == "approved" %}
+        <span class="badge badge-ok">Đã duyệt</span>
+      {% else %}
+        <span class="badge badge-danger">Từ chối</span>
+      {% endif %}
+    </div>
+  </div>
+  {% if req.note %}<p style="margin:8px 0;">Lời nhắn của con: {{ req.note }}</p>{% endif %}
+  {% if req.response %}<p class="muted" style="margin:4px 0;">Phản hồi: {{ req.response }}</p>{% endif %}
+
+  {% if req.status == "pending" and not is_child_view %}
+    <form hx-post="/web/requests/{{ req.id }}/decide" hx-target="#request-{{ req.id }}" hx-swap="outerHTML"
+          class="row-actions" style="margin-top:10px;">
+      <input type="text" name="response" placeholder="Lời nhắn phản hồi (tùy chọn)" style="max-width:260px;">
+      {% if req.kind == "more_time" %}
+        <input type="number" name="minutes" value="15" min="1" max="240" style="width:90px;" title="Số phút thêm">
+      {% endif %}
+      <button type="submit" name="approve" value="true" class="btn btn-sm btn-ok">Duyệt</button>
+      <button type="submit" name="approve" value="false" class="btn btn-sm btn-danger">Từ chối</button>
+    </form>
+  {% endif %}
+</div>

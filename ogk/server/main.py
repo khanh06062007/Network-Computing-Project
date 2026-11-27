@@ -5,11 +5,12 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import sessionmaker
 
 from ogk.server import models  # noqa: F401  (đăng ký bảng vào Base.metadata)
 from ogk.server import (clock, retention, routes_admin, routes_auth, routes_children, routes_devices,
-                        routes_events, routes_policy, routes_reports, routes_requests, routes_ws)
+                        routes_events, routes_policy, routes_reports, routes_requests, routes_ws, web)
 from ogk.server.config import Settings
 from ogk.server.db import Base, make_engine
 from ogk.server.ratelimit import RateLimiter
@@ -60,6 +61,8 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(routes_reports.router)
     app.include_router(routes_ws.router)
     app.include_router(routes_admin.router)
+    app.mount("/static", StaticFiles(directory=str(web.STATIC_DIR)), name="static")
+    app.include_router(web.router)
 
     @app.get("/health")
     def health():

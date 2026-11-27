@@ -374,3 +374,105 @@ def test_tray_controller_block_dedup_and_cooldown():
     # Khác kind ("blocked_domain" vs "blocked_app") cùng thời điểm -> rate_key khác nên mở được
     ctrl.poll_once()
     assert [n["id"] for n in blocks] == [1, 4, 5]
+
+
+def test_d7_ipc_client_retries_once_on_401_with_reloaded_token():
+    """D7: khi nhận 401, IpcClient gọi token_loader, cập nhật X-OGK-Token và thử lại đúng 1 lần."""
+    seen_tokens: list[str | None] = []
+    loader_calls = 0
+
+    def loader() -> str:
+        nonlocal loader_calls
+        loader_calls += 1
+        return "fresh-token"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        tok = request.headers.get("X-OGK-Token")
+        seen_tokens.append(tok)
+        if tok != "fresh-token":
+            return httpx.Response(401, json={"error": "unauthorized"})
+        if request.url.path == "/status":
+            return httpx.Response(200, json={"state": "ok", "remaining_sec": 100})
+        if request.url.path == "/notices":
+            return httpx.Response(200, json=[])
+        if request.url.path == "/heartbeat":
+            return httpx.Response(200, json={"ok": True})
+        if request.url.path == "/requests":
+            return httpx.Response(201, json={"queued": True})
+        if request.url.path == "/report":
+            return httpx.Response(200, json={"daily": []})
+        if request.url.path == "/rule-log":
+            return httpx.Response(200, json=[{"id": 1}])
+        return httpx.Response(404)
+
+    http = httpx.Client(base_url="http://127.0.0.1:47800", transport=httpx.MockTransport(handler))
+    ipc = IpcClient("http://127.0.0.1:47800", "stale-token", client=http, token_loader=loader)
+
+    assert ipc.get_status()["state"] == "ok"
+    assert loader_calls == 1
+    assert seen_tokens == ["stale-token", "fresh-token"]
+
+    # Các request tiếp theo dùng luôn token mới, không gọi lại loader
+    assert ipc.get_notices(0) == []
+    assert ipc.post_heartbeat(1.0) == {"ok": True}
+    assert ipc.post_request("more_time", "", "xin thêm") == {"queued": True}
+    assert ipc.get_report() == {"daily": []}
+    assert ipc.get_rule_log() == [{"id": 1}]
+    assert loader_calls == 1
+
+    # Kiểm tra cả 6 method đều tự retry nếu token bị xoay lần nữa
+    for call in (
+        lambda: ipc.get_notices(0),
+        lambda: ipc.post_heartbeat(2.0),
+        lambda: ipc.post_request("more_time", "", "nữa"),
+        lambda: ipc.get_report(),
+        lambda: ipc.get_rule_log(),
+    ):
+        ipc._headers["X-OGK-Token"] = "stale-again"
+        call()
+    assert loader_calls == 6
+
+
+def test_d7_ipc_client_401_raises_when_retry_fails_or_loader_errors():
+    """D7: chỉ thử lại tối đa 1 lần; nếu token_loader lỗi/rỗng hoặc vẫn 401 thì ném HTTPStatusError."""
+    import pytest
+
+    attempts = 0
+
+    def always_401(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(401, json={"error": "unauthorized"})
+
+    http = httpx.Client(base_url="http://127.0.0.1:47800", transport=httpx.MockTransport(always_401))
+    ipc = IpcClient("http://127.0.0.1:47800", "old", client=http, token_loader=lambda: "still-bad")
+    with pytest.raises(httpx.HTTPStatusError) as exc:
+        ipc.get_status()
+    assert exc.value.response.status_code == 401
+    assert attempts == 2
+
+    attempts = 0
+    for bad_loader in (lambda: "", lambda: (_ for _ in ()).throw(FileNotFoundError()), lambda: (_ for _ in ()).throw(ValueError())):
+        attempts = 0
+        ipc2 = IpcClient("http://127.0.0.1:47800", "old", client=http, token_loader=bad_loader)
+        with pytest.raises(httpx.HTTPStatusError) as exc2:
+            ipc2.get_report()
+        assert exc2.value.response.status_code == 401
+        assert attempts == 1
+
+
+def test_d7_ipc_client_default_loader_reads_agent_data(tmp_path, monkeypatch):
+    """D7: token_loader mặc định đọc lại từ data/tray/token của AgentSettings."""
+    from ogk.agent.ipc import ensure_tray_token
+
+    monkeypatch.setenv("OGK_AGENT_DATA", str(tmp_path))
+    new_tok = ensure_tray_token(tmp_path)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.headers.get("X-OGK-Token") == new_tok:
+            return httpx.Response(200, json={"state": "ok"})
+        return httpx.Response(401)
+
+    http = httpx.Client(base_url="http://127.0.0.1:47800", transport=httpx.MockTransport(handler))
+    ipc = IpcClient("http://127.0.0.1:47800", "old-token", client=http)
+    assert ipc.get_status() == {"state": "ok"}

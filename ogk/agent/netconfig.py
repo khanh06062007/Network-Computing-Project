@@ -4,6 +4,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import re
 import subprocess
 import winreg
 
@@ -14,10 +15,14 @@ _PS_GET_DNS_CMD = [
     "-NoProfile",
     "-NonInteractive",
     "-Command",
-    "Get-DnsClientServerAddress | Select-Object InterfaceAlias,AddressFamily,ServerAddresses | ConvertTo-Json -Compress",
+    "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-NetAdapter | Select-Object Name,InterfaceGuid | ConvertTo-Json -Compress",
 ]
 _SKIP_ADAPTERS = ("loopback", "isatap", "teredo")
 _WIN_SITE_LOCAL_DNS = ipaddress.IPv6Network("fec0:0:0:ffff::/64")
+_TCPIP_IFACE_PATHS = (
+    r"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces",
+    r"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces",
+)
 
 
 def _parse_usable_ip(raw: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
@@ -35,9 +40,39 @@ def _parse_usable_ip(raw: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address 
     return ip
 
 
-def current_dns(run=subprocess.run) -> dict[str, list[str]]:
-    """Đọc DNS hiện tại của từng adapter qua PowerShell (bỏ qua loopback/link-local/ảo)."""
-    res = run(_PS_GET_DNS_CMD, capture_output=True, text=True, check=False)
+def _guid_candidates(raw_guid: str) -> list[str]:
+    g = raw_guid.strip()
+    inner = g.strip("{}")
+    braced = f"{{{inner}}}"
+    return list(dict.fromkeys([braced, braced.upper(), braced.lower(), g]))
+
+
+def _read_static_nameservers(reg, base_path: str, guid: str) -> list[str]:
+    for cand in _guid_candidates(guid):
+        subkey = f"{base_path}\\{cand}"
+        try:
+            with reg.OpenKey(reg.HKEY_LOCAL_MACHINE, subkey) as key:
+                try:
+                    raw_val, _ = reg.QueryValueEx(key, "NameServer")
+                except (FileNotFoundError, OSError):
+                    return []
+        except (FileNotFoundError, OSError):
+            continue
+
+        ips: list[str] = []
+        for token in re.split(r"[\s,]+", str(raw_val or "").strip()):
+            ip = _parse_usable_ip(token)
+            if ip is not None:
+                s = str(ip)
+                if s not in ips:
+                    ips.append(s)
+        return ips
+    return []
+
+
+def current_dns(run=subprocess.run, *, reg=winreg) -> dict[str, list[str]]:
+    """Đọc DNS tĩnh hiện tại của từng adapter (PowerShell lấy adapter, registry đọc NameServer)."""
+    res = run(_PS_GET_DNS_CMD, capture_output=True, text=True, encoding="utf-8", check=False)
     stdout = (res.stdout or "").strip()
     if res.returncode != 0 or not stdout or stdout.lower() == "null":
         raise RuntimeError("Không đọc được cấu hình DNS hiện tại")
@@ -55,19 +90,15 @@ def current_dns(run=subprocess.run) -> dict[str, list[str]]:
     for row in rows:
         if not isinstance(row, dict):
             continue
-        alias = str(row.get("InterfaceAlias") or "").strip()
-        if not alias or any(skip in alias.lower() for skip in _SKIP_ADAPTERS):
+        name = str(row.get("Name") or "").strip()
+        guid = str(row.get("InterfaceGuid") or "").strip()
+        if not name or not guid or any(skip in name.lower() for skip in _SKIP_ADAPTERS):
             continue
-        bucket = result.setdefault(alias, [])
-        addrs = row.get("ServerAddresses") or []
-        if isinstance(addrs, str):
-            addrs = [addrs]
-        for raw in addrs:
-            ip = _parse_usable_ip(str(raw))
-            if ip is not None:
-                s = str(ip)
-                if s not in bucket:
-                    bucket.append(s)
+        bucket = result.setdefault(name, [])
+        for base_path in _TCPIP_IFACE_PATHS:
+            for ip_str in _read_static_nameservers(reg, base_path, guid):
+                if ip_str not in bucket:
+                    bucket.append(ip_str)
 
     if not result:
         raise RuntimeError("Không tìm thấy adapter mạng nào")
@@ -96,9 +127,9 @@ def _run_netsh(run, cmd: list[str]) -> None:
         log.warning("Lệnh netsh thất bại (%s) %s: %s", res.returncode, cmd, detail)
 
 
-def point_dns_to_localhost(run=subprocess.run) -> dict[str, list[str]]:
+def point_dns_to_localhost(run=subprocess.run, *, reg=winreg) -> dict[str, list[str]]:
     """Lưu DNS hiện tại rồi trỏ IPv4/IPv6 của mọi adapter về 127.0.0.1 / ::1."""
-    saved = current_dns(run=run)
+    saved = current_dns(run=run, reg=reg)
     for iface in saved:
         _run_netsh(run, ["netsh", "interface", "ipv4", "set", "dnsservers", f"name={iface}", "static", "127.0.0.1", "primary"])
         _run_netsh(run, ["netsh", "interface", "ipv6", "set", "dnsservers", f"name={iface}", "static", "::1", "primary"])

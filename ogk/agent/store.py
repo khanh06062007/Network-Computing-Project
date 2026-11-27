@@ -40,6 +40,11 @@ class LocalStore:
     def delete(self, key: str) -> None:
         self._q("DELETE FROM kv WHERE key=?", (key,))
 
+    def kv_prefix(self, prefix: str) -> dict[str, str]:
+        """Trả về tất cả cặp key/value có khóa bắt đầu bằng prefix."""
+        rows = self._q("SELECT key, value FROM kv WHERE substr(key, 1, ?) = ?", (len(prefix), prefix))
+        return {k: v for k, v in rows}
+
     def load_usage(self, day: str) -> tuple[float, int]:
         rows = self._q("SELECT used_sec, bonus_sec FROM usage WHERE day=?", (day,))
         return (float(rows[0][0]), int(rows[0][1])) if rows else (0.0, 0)
@@ -69,3 +74,4 @@ class LocalStore:
         """Xóa dữ liệu sử dụng của trẻ (giữ token ghép đôi)."""
         self._q("DELETE FROM usage")
         self._q("DELETE FROM events")
+        self._q("DELETE FROM kv WHERE key LIKE 'cat:%'")

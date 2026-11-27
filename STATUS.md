@@ -15,8 +15,8 @@ Mỗi lỗi: **viết test tái hiện trước (thấy fail), rồi sửa (th�
 
 | WP | Trạng thái | Ghi chú |
 |---|---|---|
-| WP-A | CHANGES (vòng 2) | A1–A6 đạt (commit `6b72e76`). Còn **A7, A8** bên dưới. |
-| WP-B | CHANGES (vòng 2) | B2, B3 đạt; B1 mới một phần. Còn **B4** bên dưới. |
+| WP-A | DONE (chờ review) | Đã sửa **A7, A8** (A1–A8 xong). File: `ogk/agent/netconfig.py`, `tests/agent/test_netconfig.py`. Test mới: `test_a7_dhcp_adapter_ignores_dhcp_nameserver_and_restores_dhcp`, `test_a7_static_ipv4_ipv6_reads_nameserver_with_unbraced_guid_and_restores_static`, `test_a8_vietnamese_adapter_name_and_utf8_encoding`. `.venv\Scripts\python -m pytest -q tests/agent/test_netconfig.py tests/agent/test_appcontrol.py` → 33 passed; `.venv\Scripts\python scripts/eval_dns.py` → 50/50 (100.0%), dương tính giả 0/20; toàn bộ `.venv\Scripts\python -m pytest -q` → 280 passed. Không lệch hợp đồng (`current_dns` thêm tham số từ khóa `*, reg=winreg` giữ mặc định `winreg`). |
+| WP-B | DONE (chờ review) | Đã sửa **B4** (B1–B4 xong). File: `ogk/agent/appcontrol.py`, `tests/agent/test_appcontrol.py`. Test mới: `test_b4_fake_svchost_in_windows_temp_blocked_by_sha256_and_name`, `test_b4_real_system32_protected_even_with_name_rule_but_sha256_beats_protected`, `test_b4_explorer_exact_path_protected_and_temp_explorer_blocked` (và cập nhật `test_b1_renamed_protected_process_outside_system_root_is_blocked`). `.venv\Scripts\python -m pytest -q tests/agent/test_netconfig.py tests/agent/test_appcontrol.py` → 33 passed; toàn bộ `.venv\Scripts\python -m pytest -q` → 280 passed. Không lệch hợp đồng. |
 | WP-C | MERGED (`6b72e76`) | C1–C7 đạt. Ghi chú nhỏ: test C4 chưa thật sự tái hiện race (code đúng) — không bắt buộc sửa. |
 | WP-D | MERGED (`6b72e76`) | D1–D6 đạt. D7 (tray đọc lại token khi 401) chuyển vào WP-G. |
 
@@ -60,8 +60,8 @@ Mỗi lỗi: **viết test tái hiện trước (thấy fail), rồi sửa (th�
 
 | WP | Nội dung | Phụ thuộc | Trạng thái |
 |---|---|---|---|
-| WP-G | Ghép nối agent: DNS proxy + app control + ngân sách + IPC + WebSocket + tray watchdog + wipe (mục WP-G trong kế hoạch) **+ D7** | interface A/B/D đã chốt → **làm ngay được** (song song với A7/A8/B4) | TODO |
-| WP-E | Dashboard web Jinja2 + HTMX (mục WP-E) | C MERGED → **làm ngay được** | TODO |
+| WP-G | Ghép nối agent: DNS proxy + app control + ngân sách + IPC + WebSocket + tray watchdog + wipe (mục WP-G trong kế hoạch) **+ D7** | interface A/B/D đã chốt → **làm ngay được** (song song với A7/A8/B4) | DONE (chờ review) — Files: `ogk/agent/store.py`, `budgets.py`, `winsys.py`, `wsclient.py`, `runner.py`, `__main__.py`, `service.py`, `ogk/tray/app.py`, `scripts/install_agent.ps1`, `tests/agent/test_runner.py`, `test_wsclient.py`, `test_integration.py`, `tests/tray/test_tray_logic.py`. Test: `.venv\Scripts\python -m pytest tests/agent/ tests/tray/ -v` → 161 passed; toàn bộ `.venv\Scripts\python -m pytest -q` → 280 passed. Lệch/lưu ý: (1) `install_agent.ps1` gọi `set_browser_doh_policy(True)` khi cài và `(False)` khi gỡ (ngược chiều với bản nháp kế hoạch nhưng khớp hiện thực `netconfig.py` nơi `True` là đặt policy tắt DoH); (2) `build_agent` truyền `agent_dir=Path(sys.executable).parent` (thư mục `.venv\Scripts`, lưu ý `sys._base_executable` có thể ở thư mục Python gốc khi chạy trong venv). |
+| WP-E | Dashboard web Jinja2 + HTMX (mục WP-E) | C MERGED → **làm ngay được** | DONE (chờ review) — Files: `ogk/server/web/__init__.py`, `ogk/server/web/router.py`, `ogk/server/web/static/htmx.min.js` (cục bộ 50.917 B, không CDN), `ogk/server/templates/*.html` + `partials/*.html`, `ogk/server/main.py`, `tests/server/test_web.py`. Test: `.venv\Scripts\python -m pytest tests/server/test_web.py -q` → 10 passed; `tests/server -q` → 107 passed; toàn bộ `.venv\Scripts\python -m pytest -q` → 280 passed. Không lệch hợp đồng. |
 | WP-F | TLS + ghim chứng chỉ, AES-GCM, DPAPI, PRIVACY.md, PROTOCOL.md, ACCEPTANCE.md | E, G MERGED | TODO |
 | WP-H | Đóng gói `OGK.exe` (PyInstaller) + script demo để người dùng test | F MERGED | TODO |
 

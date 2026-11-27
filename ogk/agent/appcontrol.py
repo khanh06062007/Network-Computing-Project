@@ -71,7 +71,13 @@ def _is_protected(norm_name: str, exe_path: str | None, agent_dir: str | Path | 
     if norm_name not in PROTECTED_PROCESSES or not exe_path:
         return False
     sys_root = os.environ.get("SystemRoot", r"C:\Windows")
-    if _in_dir(exe_path, sys_root):
+    if _in_dir(exe_path, os.path.join(sys_root, "System32")) or _in_dir(
+        exe_path, os.path.join(sys_root, "SysWOW64")
+    ):
+        return True
+    exe_abs = os.path.normcase(os.path.abspath(os.fspath(exe_path)))
+    explorer_abs = os.path.normcase(os.path.abspath(os.path.join(sys_root, "explorer.exe")))
+    if exe_abs == explorer_abs:
         return True
     return agent_dir is not None and _in_dir(exe_path, agent_dir)
 
@@ -85,20 +91,20 @@ def decide_app(
     *,
     agent_dir: str | Path | None = None,
 ) -> AppDecision:
-    """Quyết định cho phép hay chặn tiến trình dựa trên vị trí bảo vệ, luật và ngân sách nhóm."""
+    """Quyết định cho phép hay chặn tiến trình dựa trên luật SHA-256, vị trí bảo vệ, luật tên và ngân sách nhóm."""
     if exe_path is None and ("\\" in name or "/" in name):
         exe_path = name
 
     norm_name = Path(name).name.lower()
     norm_sha = sha256.lower() if sha256 else None
 
-    if _is_protected(norm_name, exe_path, agent_dir):
-        return AppDecision("allow", "protected", None)
-
     rule = None
     if norm_sha:
         rule = next((r for r in policy.app_rules if r.sha256 and r.sha256.lower() == norm_sha), None)
+
     if rule is None:
+        if _is_protected(norm_name, exe_path, agent_dir):
+            return AppDecision("allow", "protected", None)
         rule = next((r for r in policy.app_rules if r.name.lower() == norm_name), None)
 
     if rule is None:

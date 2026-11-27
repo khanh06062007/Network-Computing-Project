@@ -240,8 +240,8 @@ def test_b1_renamed_protected_process_outside_system_root_is_blocked(tmp_path, m
     ])
     agent_dir = tmp_path / "ogk_bin"
 
-    # svchost.exe thật trong SystemRoot -> protected
-    assert decide_app("svchost.exe", game_hash, p, set(), exe_path=r"C:\Windows\System32\svchost.exe") == AppDecision(
+    # svchost.exe thật trong SystemRoot (hash hợp lệ, không khớp luật chặn) -> protected
+    assert decide_app("svchost.exe", "d" * 64, p, set(), exe_path=r"C:\Windows\System32\svchost.exe") == AppDecision(
         "allow", "protected", None
     )
     # ogk.exe trong agent_dir -> protected
@@ -430,3 +430,50 @@ def test_b3_hash_cache_lru_eviction(tmp_path, monkeypatch):
     cache.get(f2)  # đã bị loại nên phải băm lại
     assert len(calls) == 4
 
+
+
+def test_b4_fake_svchost_in_windows_temp_blocked_by_sha256_and_name(monkeypatch):
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    bad_hash = "e" * 64
+    p = make_policy(app_rules=[
+        AppRule(name="game.exe", sha256=bad_hash, action="block", category="games"),
+        AppRule(name="svchost.exe", action="block", category="games"),
+    ])
+    for fake_path in (r"C:\Windows\Temp\svchost.exe", r"C:\Windows\Tasks\svchost.exe"):
+        assert decide_app("svchost.exe", bad_hash, p, set(), exe_path=fake_path) == AppDecision(
+            "block", "parent_rule", "games"
+        )
+        assert decide_app("svchost.exe", "f" * 64, p, set(), exe_path=fake_path) == AppDecision(
+            "block", "parent_rule", "games"
+        )
+
+
+def test_b4_real_system32_protected_even_with_name_rule_but_sha256_beats_protected(monkeypatch):
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    bad_hash = "e" * 64
+    p = make_policy(app_rules=[
+        AppRule(name="svchost.exe", action="block", category="games"),
+        AppRule(name="evil.exe", sha256=bad_hash, action="block", category="games"),
+    ])
+    assert decide_app("svchost.exe", "1" * 64, p, set(), exe_path=r"C:\Windows\System32\svchost.exe") == AppDecision(
+        "allow", "protected", None
+    )
+    assert decide_app("svchost.exe", None, p, set(), exe_path=r"C:\Windows\SysWOW64\svchost.exe") == AppDecision(
+        "allow", "protected", None
+    )
+    # Luật sha256 xét trước _is_protected
+    assert decide_app("svchost.exe", bad_hash, p, set(), exe_path=r"C:\Windows\System32\svchost.exe") == AppDecision(
+        "block", "parent_rule", "games"
+    )
+
+
+def test_b4_explorer_exact_path_protected_and_temp_explorer_blocked(monkeypatch):
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    p = make_policy(app_rules=[AppRule(name="explorer.exe", action="block", category="games")])
+
+    assert decide_app("explorer.exe", None, p, set(), exe_path=r"C:\Windows\explorer.exe") == AppDecision(
+        "allow", "protected", None
+    )
+    assert decide_app("explorer.exe", None, p, set(), exe_path=r"C:\Windows\Temp\explorer.exe") == AppDecision(
+        "block", "parent_rule", "games"
+    )

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Góc của trẻ — Đăng nhập{% endblock %}
+{% block content %}
+<div class="card" style="max-width:440px;margin:24px auto;">
+  <h1>Góc của trẻ</h1>
+  <p class="muted">Nhập mã hồ sơ trẻ và mật khẩu xem do bố/mẹ cấp để xem hôm nay em đã dùng gì.</p>
+  <form method="post" action="/web/child-login" class="grid">
+    <div>
+      <label for="child_id">Mã hồ sơ trẻ</label>
+      <input id="child_id" type="number" name="child_id" value="{{ child_id|default('') }}" required min="1">
+    </div>
+    <div>
+      <label for="password">Mật khẩu xem</label>
+      <input id="password" type="password" name="password" required>
+    </div>
+    <button type="submit" class="btn">Xem báo cáo của em</button>
+  </form>
+  <p class="muted" style="margin-top:14px;"><a href="/web/login">Đăng nhập phụ huynh</a></p>
+</div>
+{% endblock %}

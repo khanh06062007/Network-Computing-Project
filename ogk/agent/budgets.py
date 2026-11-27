@@ -21,8 +21,7 @@ class CategoryBudgets:
     def used(self, day: str) -> dict[str, int]:
         """Trả về số giây (nguyên) đã dùng theo từng nhóm trong ngày."""
         prefix = f"cat:{day}:"
-        rows = self._store._q("SELECT key, value FROM kv WHERE key LIKE ?", (f"{prefix}%",))
-        return {k[len(prefix):]: int(float(v)) for k, v in rows if k.startswith(prefix)}
+        return {k[len(prefix):]: int(float(v)) for k, v in self._store.kv_prefix(prefix).items()}
 
     def exhausted(self, policy: Policy | PolicyBody, day: str) -> set[str]:
         """Trả về tập các nhóm có hành động 'limit' đã dùng hết ngân sách ngày."""

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Nhật ký thay đổi: {{ child.name }} — OGK{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="row-actions" style="justify-content:space-between;">
+    <h1 style="margin:0;">{% if is_child_view %}Nhật ký thay đổi luật{% else %}Nhật ký kiểm toán: {{ child.name }}{% endif %}</h1>
+    {% if is_child_view %}
+      <a class="btn btn-sm btn-outline" href="/web/child/{{ child.id }}">← Hôm nay em đã dùng gì</a>
+    {% else %}
+      <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}">← Quay lại chi tiết</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  {% if rows %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Thời gian</th>
+            <th>Người thực hiện</th>
+            <th>Hành động</th>
+            {% if not is_child_view %}<th>Địa chỉ IP</th>{% endif %}
+            <th>Chi tiết</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for a in rows %}
+            <tr>
+              <td style="white-space:nowrap;">{{ a.ts | vn_time }}</td>
+              <td>{{ a.actor }}</td>
+              <td>{{ action_labels.get(a.action, a.action) }}</td>
+              {% if not is_child_view %}<td>{{ a.ip }}</td>{% endif %}
+              <td class="muted" style="word-break:break-word;max-width:340px;">
+                {% if a.new_json %}<code>{{ a.new_json[:220] }}{% if a.new_json|length > 220 %}…{% endif %}</code>{% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if next_before %}
+      <div style="margin-top:12px;">
+        <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}/audit?limit={{ limit }}&before_id={{ next_before }}">Xem các mục cũ hơn →</a>
+      </div>
+    {% endif %}
+  {% else %}
+    <p class="muted" style="margin:0;">Chưa có nhật ký nào.</p>
+  {% endif %}
+</div>
+{% endblock %}

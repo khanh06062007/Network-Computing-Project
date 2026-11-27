@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Báo cáo sử dụng: {{ child.name }} — OGK{% endblock %}
+{% block content %}
+<div class="card">
+  <div class="row-actions" style="justify-content:space-between;">
+    <div>
+      <h1 style="margin-bottom:6px;">Báo cáo sử dụng: {{ child.name }}</h1>
+      <div class="row-actions">
+        <a class="btn btn-sm {% if days == 1 %}{% else %}btn-outline{% endif %}" href="/web/children/{{ child.id }}/report?days=1">Hôm nay (1 ngày)</a>
+        <a class="btn btn-sm {% if days == 7 %}{% else %}btn-outline{% endif %}" href="/web/children/{{ child.id }}/report?days=7">7 ngày</a>
+        <a class="btn btn-sm {% if days == 30 %}{% else %}btn-outline{% endif %}" href="/web/children/{{ child.id }}/report?days=30">30 ngày</a>
+      </div>
+    </div>
+    {% if is_child_view %}
+      <a class="btn btn-sm btn-outline" href="/web/child/{{ child.id }}">← Hôm nay em đã dùng gì</a>
+    {% else %}
+      <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}">← Quay lại chi tiết</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="grid grid-3" style="margin-bottom:16px;">
+  <div class="card" style="margin:0;">
+    <div class="muted">Tổng thời gian ({{ days }} ngày)</div>
+    <div style="font-size:1.6rem;font-weight:700;">{{ total_min }} phút</div>
+  </div>
+  <div class="card" style="margin:0;">
+    <div class="muted">Số lần bị chặn</div>
+    <div style="font-size:1.6rem;font-weight:700;">{{ report.blocked.apps }} ứng dụng · {{ report.blocked.domains }} trang web</div>
+  </div>
+  <div class="card" style="margin:0;">
+    <div class="muted">Yêu cầu đang chờ</div>
+    <div style="font-size:1.6rem;font-weight:700;">{{ report.pending_requests }}</div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Thời gian sử dụng theo ngày (phút)</h2>
+  {% set n = report.daily | length %}
+  {% set bar_w = 560 / (n if n > 0 else 1) %}
+  <svg viewBox="0 0 640 190" style="width:100%;max-height:220px;display:block;">
+    <line x1="40" y1="150" x2="620" y2="150" stroke="#cbd5e1" stroke-width="1"/>
+    <text x="6" y="25" font-size="11" fill="#64748b">{{ chart_max }}p</text>
+    <text x="16" y="153" font-size="11" fill="#64748b">0</text>
+    {% for d in report.daily %}
+      {% set h = (d.minutes / chart_max * 120) if chart_max > 0 else 0 %}
+      {% set x = 48 + loop.index0 * bar_w %}
+      {% set rw = bar_w * 0.65 %}
+      <rect x="{{ '%.1f' | format(x) }}" y="{{ '%.1f' | format(150 - h) }}"
+            width="{{ '%.1f' | format(rw) }}" height="{{ '%.1f' | format(h) }}"
+            rx="4" fill="#2563eb"/>
+      {% if n <= 10 or loop.index0 % 3 == 0 or loop.last %}
+        <text x="{{ '%.1f' | format(x + rw / 2) }}" y="168" font-size="10" text-anchor="middle" fill="#475569">
+          {{ d.day | vn_short_day }}
+        </text>
+      {% endif %}
+      {% if d.minutes > 0 and n <= 14 %}
+        <text x="{{ '%.1f' | format(x + rw / 2) }}" y="{{ '%.1f' | format(145 - h) }}" font-size="10" text-anchor="middle" fill="#1e293b">
+          {{ d.minutes }}
+        </text>
+      {% endif %}
+    {% endfor %}
+  </svg>
+</div>
+
+<div class="grid grid-2">
+  <div class="card">
+    <h2>Top 10 ứng dụng</h2>
+    {% if report.top_apps %}
+      <table>
+        <thead><tr><th>Ứng dụng</th><th>Thời gian</th></tr></thead>
+        <tbody>
+          {% for a in report.top_apps %}
+            <tr><td>{{ a.name }}</td><td>{{ a.minutes }} phút</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="muted">Chưa có dữ liệu ứng dụng.</p>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h2>Top 10 tên miền</h2>
+    {% if report.top_domains %}
+      <table>
+        <thead><tr><th>Tên miền</th><th>Lượt truy vấn</th></tr></thead>
+        <tbody>
+          {% for d in report.top_domains %}
+            <tr><td>{{ d.domain }}</td><td>{{ d.count }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="muted">Chưa có dữ liệu tên miền.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
