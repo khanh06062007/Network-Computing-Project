@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from ogk.agent.config import AgentSettings
 from ogk.agent.ipc import IpcServer, ensure_tray_token
 from ogk.agent.runner import build_agent, open_store, server_client, start_dns, stop_dns
+from ogk.agent.tls import PinMismatch, normalize_pin
 
 log = logging.getLogger("ogk.agent")
 
@@ -35,6 +36,8 @@ def main(argv=None) -> int:
     e.add_argument("--code", required=True)
     e.add_argument("--server")
     e.add_argument("--pubkey", help="khóa công khai ký chính sách (policy_signing.pub.pem)")
+    e.add_argument("--ca", help="chứng chỉ CA của server (certs/ca.pem), chép vào thư mục dữ liệu")
+    e.add_argument("--pin", help="vân tay SHA-256 (hex) chứng chỉ server, in ra bởi scripts/gen_tls.py")
     r = sub.add_parser("run", help="chạy agent ở chế độ console")
     r.add_argument("--no-lock", action="store_true", help="thử nghiệm: chỉ in thông báo, không khóa màn hình thật")
     r.add_argument("--dns", action="store_true", help="đổi DNS hệ thống về 127.0.0.1 / ::1 (cần quyền Admin)")
@@ -50,9 +53,22 @@ def main(argv=None) -> int:
         from ogk.agent.winsys import machine_fingerprint
         if a.pubkey:
             shutil.copyfile(a.pubkey, settings.pubkey)
-        d = server_client(settings, store).enroll(a.code, machine_fingerprint())
+        if a.ca:
+            shutil.copyfile(a.ca, settings.ca)
+        if a.pin:
+            store.set("tls_pin", normalize_pin(a.pin))
+        else:
+            store.delete("tls_pin")  # không có --pin: ghim lần đầu (TOFU) ở kết nối enroll
+        try:
+            d = server_client(settings, store).enroll(a.code, machine_fingerprint())
+        except PinMismatch as exc:
+            print(f"Từ chối kết nối: {exc}")
+            return 2
         store.set("server_url", settings.server_url)
         print(f"Đã ghép đôi: thiết bị {d['device_id']}, trẻ {d['child_id']}")
+        if store.get("tls_pin"):
+            print(f"Vân tay chứng chỉ server (SHA-256): {store.get('tls_pin')}")
+            print("Hãy so với vân tay do scripts/gen_tls.py in ra trên máy server.")
         return 0
 
     if store.get("child_id") is None:

@@ -1,5 +1,7 @@
 """Kho cục bộ của agent: bản sao chính sách, token, bộ đếm theo ngày, hàng đợi sự kiện."""
+import base64
 import sqlite3
+import sys
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -15,6 +17,26 @@ CREATE TABLE IF NOT EXISTS events (
     duration_sec INTEGER NOT NULL, policy_id INTEGER
 );
 """
+_SECRET_KEYS = {"access_token", "refresh_token"}
+_CRYPTPROTECT_UI_FORBIDDEN, _CRYPTPROTECT_LOCAL_MACHINE = 0x1, 0x4
+
+
+def _protect(value: str) -> str:
+    """Bọc token bằng DPAPI phạm vi máy (dịch vụ SYSTEM và agent console cùng đọc được)."""
+    if sys.platform != "win32":
+        return value
+    import win32crypt
+    blob = win32crypt.CryptProtectData(value.encode(), None, None, None, None,
+                                       _CRYPTPROTECT_LOCAL_MACHINE | _CRYPTPROTECT_UI_FORBIDDEN)
+    return "dpapi:" + base64.b64encode(blob).decode()
+
+
+def _unprotect(value: str) -> str:
+    if not value.startswith("dpapi:"):
+        return value  # giá trị cũ chưa mã hóa
+    import win32crypt
+    return win32crypt.CryptUnprotectData(base64.b64decode(value[6:]), None, None, None,
+                                         _CRYPTPROTECT_UI_FORBIDDEN)[1].decode()
 
 
 class LocalStore:
@@ -31,9 +53,13 @@ class LocalStore:
 
     def get(self, key: str) -> str | None:
         rows = self._q("SELECT value FROM kv WHERE key=?", (key,))
-        return rows[0][0] if rows else None
+        if not rows:
+            return None
+        return _unprotect(rows[0][0]) if key in _SECRET_KEYS else rows[0][0]
 
     def set(self, key: str, value: str) -> None:
+        if key in _SECRET_KEYS:
+            value = _protect(value)
         self._q("INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (key, value))
 

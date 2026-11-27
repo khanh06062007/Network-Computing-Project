@@ -2,12 +2,15 @@
 from datetime import datetime
 
 import logging
+import ssl
+import time
 
 import httpx
 
 from ogk.agent.clock import TrustedClock
 from ogk.agent.policy_cache import PolicyCache
 from ogk.agent.store import LocalStore
+from ogk.agent.tls import PinMismatch
 
 BATCH = 500
 log = logging.getLogger("ogk.agent")
@@ -18,8 +21,8 @@ class DeviceRevoked(Exception):
 
 
 class ServerClient:
-    def __init__(self, http: httpx.Client, store: LocalStore):
-        self.http, self.store = http, store
+    def __init__(self, http: httpx.Client, store: LocalStore, ssl_context: ssl.SSLContext | None = None):
+        self.http, self.store, self.ssl_context = http, store, ssl_context  # ssl_context: WebSocket dùng chung
 
     def _save(self, d: dict) -> None:
         for k in ("device_id", "child_id", "access_token", "refresh_token"):
@@ -51,6 +54,7 @@ class ServerClient:
 class Syncer:
     def __init__(self, client: ServerClient, store: LocalStore, cache: PolicyCache, clock: TrustedClock):
         self.client, self.store, self.cache, self.clock = client, store, cache, clock
+        self._pin_event_at = float("-inf")
 
     def _json(self, method: str, path: str, **kw) -> dict:
         return self.client.request(method, path, **kw).raise_for_status().json()
@@ -61,6 +65,13 @@ class Syncer:
                                                         "quota_used_sec": used_sec, "status": status})
         except httpx.HTTPError:
             return []  # ngoại tuyến / server lỗi: thử lại ở nhịp sau
+        except PinMismatch as exc:  # có thể bị chặn giữa đường: coi như ngoại tuyến, không áp gì
+            m = time.monotonic()
+            if m - self._pin_event_at >= 3600.0:
+                self._pin_event_at = m
+                log.error("Chứng chỉ server không khớp vân tay đã ghim: %s", exc)
+                self.store.add_event("unlock_request", "tls_pin_mismatch", self.clock.now())
+            return []
         self.clock.sync(datetime.fromisoformat(hb["server_time"]))
         now = self.clock.now()
         self.cache.mark_synced(now)

@@ -1,4 +1,8 @@
+import sqlite3
+import sys
 from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from ogk.agent.store import LocalStore
 
@@ -50,3 +54,28 @@ def test_wipe(tmp_path):
     s.set("device_id", "1")
     s.wipe()
     assert s.pending_events() == [] and s.load_usage("d") == (0.0, 0) and s.get("device_id") == "1"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI chỉ có trên Windows")
+def test_tokens_wrapped_with_dpapi(tmp_path):
+    s = LocalStore(tmp_path / "a.db")
+    s.set("access_token", "tok-bi-mat-123")
+    s.set("device_id", "5")
+    raw = dict(sqlite3.connect(tmp_path / "a.db").execute("SELECT key, value FROM kv").fetchall())
+    assert raw["access_token"].startswith("dpapi:") and "tok-bi-mat-123" not in raw["access_token"]
+    assert raw["device_id"] == "5"
+    assert s.get("access_token") == "tok-bi-mat-123"
+
+
+def test_old_plaintext_token_still_reads(tmp_path):
+    s = LocalStore(tmp_path / "a.db")
+    s._q("INSERT INTO kv VALUES('refresh_token', 'cu-chua-ma-hoa')")
+    assert s.get("refresh_token") == "cu-chua-ma-hoa"
+
+
+def test_non_windows_keeps_plain(tmp_path, monkeypatch):
+    import ogk.agent.store as store_mod
+    monkeypatch.setattr(store_mod.sys, "platform", "linux")
+    s = LocalStore(tmp_path / "a.db")
+    s.set("refresh_token", "r1")
+    assert s._q("SELECT value FROM kv WHERE key='refresh_token'")[0][0] == "r1" and s.get("refresh_token") == "r1"

@@ -1,7 +1,9 @@
 """Điểm vào `python -m ogk.tray`: biểu tượng khay hệ thống luôn hiển thị cho trẻ."""
+import ctypes
 import logging
 import os
 import threading
+from ctypes import wintypes
 
 import pystray
 from PIL import Image, ImageDraw
@@ -13,6 +15,33 @@ from ogk.tray.app import STARTUP_NOTICE_TEXT, IpcClient, TrayController, format_
 from ogk.tray.windows import TrayWindows
 
 log = logging.getLogger("ogk.tray")
+
+TRAY_MUTEX = "Local\\OGK-Tray"
+_ERROR_ALREADY_EXISTS = 183
+
+
+def _kernel32():
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateMutexW.restype = wintypes.HANDLE
+    k.CreateMutexW.argtypes = (wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR)
+    k.CloseHandle.argtypes = (wintypes.HANDLE,)
+    return k
+
+
+def acquire_single_instance(name: str = TRAY_MUTEX) -> int | None:
+    """Giữ mutex có tên; trả None nếu đã có tray khác giữ (watchdog khởi chạy lại không sinh 2 biểu tượng)."""
+    k = _kernel32()
+    h = k.CreateMutexW(None, False, name)
+    if not h:
+        return None
+    if ctypes.get_last_error() == _ERROR_ALREADY_EXISTS:
+        k.CloseHandle(h)
+        return None
+    return h
+
+
+def release_single_instance(handle: int) -> None:
+    _kernel32().CloseHandle(handle)
 
 
 def build_tray_icon(size: int = 64) -> Image.Image:
@@ -30,6 +59,9 @@ def build_tray_icon(size: int = 64) -> Image.Image:
 
 
 def main() -> None:
+    mutex = acquire_single_instance()  # giữ handle suốt đời tiến trình
+    if mutex is None:
+        return  # đã có tray đang chạy: thoát lặng lẽ, mã 0
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = AgentSettings()
     port = int(os.environ.get("OGK_IPC_PORT", "47800"))

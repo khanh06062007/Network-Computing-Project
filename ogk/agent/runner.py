@@ -28,6 +28,7 @@ from ogk.agent.limiter import Decision, Limiter
 from ogk.agent.policy_cache import PolicyCache
 from ogk.agent.store import LocalStore
 from ogk.agent.sync import DeviceRevoked, ServerClient, Syncer
+from ogk.agent.tls import check_pin, make_ssl_context
 from ogk.agent.wsclient import WsCommandClient, to_ws_url
 
 log = logging.getLogger("ogk.agent")
@@ -466,12 +467,15 @@ class Agent:
                 stop.wait(SYNC_EVERY_SEC)
 
         if self.syncer is not None and str(self.syncer.client.http.base_url):
+            ctx = self.syncer.client.ssl_context
             WsCommandClient(
                 to_ws_url(str(self.syncer.client.http.base_url)),
                 token_provider=lambda: self.store.get("access_token") or "",
                 on_command=self.commands.put,
                 stop=stop,
                 refresh_auth=self._refresh_identity,
+                ssl_context=ctx,
+                check_peer=(lambda der: check_pin(self.store, der)) if ctx is not None else None,
             ).start()
 
         if self.syncer is not None:
@@ -491,7 +495,18 @@ def open_store(settings: AgentSettings) -> LocalStore:
 
 
 def server_client(settings: AgentSettings, store: LocalStore) -> ServerClient:
-    return ServerClient(httpx.Client(base_url=settings.server_url, timeout=10), store)
+    """https: chỉ tin CA trong data dir + ghim vân tay (F5); http: chỉ cho demo trong lab."""
+    if not settings.server_url.lower().startswith("https://"):
+        log.warning("Kết nối server qua http:// không mã hóa — chỉ dùng cho demo trong lab.")
+        return ServerClient(httpx.Client(base_url=settings.server_url, timeout=10), store)
+    ctx = make_ssl_context(settings.ca if settings.ca.exists() else None)
+
+    def pin_hook(response: httpx.Response) -> None:
+        ssl_obj = response.extensions["network_stream"].get_extra_info("ssl_object")
+        check_pin(store, ssl_obj.getpeercert(True))  # ssl_object nội bộ: không nhận keyword
+
+    http = httpx.Client(base_url=settings.server_url, timeout=10, verify=ctx, event_hooks={"response": [pin_hook]})
+    return ServerClient(http, store, ssl_context=ctx)
 
 
 def _load_categories(settings: AgentSettings) -> CategoryDB:

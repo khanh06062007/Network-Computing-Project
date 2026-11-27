@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+import ssl
 import threading
 import time
 from collections.abc import Callable
@@ -43,6 +44,8 @@ class WsCommandClient:
         min_backoff: float = 2.0,
         max_backoff: float = 60.0,
         mono: Callable[[], float] = time.monotonic,
+        ssl_context: ssl.SSLContext | None = None,
+        check_peer: Callable[[bytes], None] | None = None,
     ) -> None:
         self.ws_url = ws_url
         self.token_provider = token_provider
@@ -53,6 +56,8 @@ class WsCommandClient:
         self.min_backoff = min_backoff
         self.max_backoff = max_backoff
         self.mono = mono
+        self.ssl_context = ssl_context
+        self.check_peer = check_peer  # nhận DER chứng chỉ server, raise PinMismatch nếu không khớp
 
     def run_forever(self) -> None:
         delay = self.min_backoff
@@ -62,7 +67,10 @@ class WsCommandClient:
                 if self.refresh_auth is not None:
                     self.refresh_auth()
                 headers = {"Authorization": f"Bearer {self.token_provider()}"}
-                with self.connect_fn(self.ws_url, additional_headers=headers) as ws:
+                tls = {"ssl": self.ssl_context} if self.ssl_context is not None else {}
+                with self.connect_fn(self.ws_url, additional_headers=headers, **tls) as ws:
+                    if self.check_peer is not None:  # raise → thoát with → đóng kết nối, thử lại theo backoff
+                        self.check_peer(ws.socket.getpeercert(binary_form=True))
                     connected_at = self.mono()
                     while not self.stop.is_set():
                         try:
