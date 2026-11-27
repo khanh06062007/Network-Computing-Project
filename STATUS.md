@@ -6,6 +6,8 @@ Trạng thái WP: `TODO` → `CLAIMED (ai, khi nào)` → `DONE (chờ review)` 
 
 ## Đã xong (nhánh `features`)
 
+- **28/11: tất cả WP A–H MERGED, 344 test pass, review cuối không còn Critical/Important.** Việc còn lại: người dùng test `OGK.exe`, cài service trên máy ảo, viết báo cáo.
+
 - Kế hoạch 1 + 2 (server core, agent core).
 - Đợt 1 bản đầu của WP-A..D đã commit (`7a40ac7`, 207 test pass). Review của Claude Code tìm ra lỗi → các WP chuyển **CHANGES**.
 
@@ -89,10 +91,10 @@ Mỗi lỗi: **viết test tái hiện trước (thấy fail), rồi sửa (th�
 
 | WP | Nội dung | Phụ thuộc | Trạng thái |
 |---|---|---|---|
-| WP-G | Ghép nối agent + D7 | — | **CLAIMED (Claude Code, 02:15 28/11)** — Antigravity đứng im từ 01:21 nên Claude làm phía agent G1–G12. Antigravity: **không sửa** file của WP-G. |
-| WP-E | Dashboard + phần server của G1/G10 | — | **CLAIMED (Claude Code, 02:15 28/11)** — làm tiếp từ các test RED Antigravity đã viết. Antigravity: **không sửa** file web/server. |
-| WP-F | TLS + ghim chứng chỉ, AES-GCM, DPAPI, PRIVACY.md, PROTOCOL.md, ACCEPTANCE.md | E, G MERGED | TODO |
-| WP-H | Đóng gói `OGK.exe` (PyInstaller) + script demo để người dùng test | F MERGED | TODO |
+| WP-G | Ghép nối agent + D7 | — | **MERGED** — G1–G12 (Claude Code làm tiếp khi Antigravity đứng im). |
+| WP-E | Dashboard + phần server G1/G10 | — | **MERGED** — E1–E4 + biểu đồ theo tuần + dọn dữ liệu cũ. |
+| WP-F | TLS + ghim chứng chỉ, AES-GCM, DPAPI, PRIVACY/PROTOCOL/ACCEPTANCE | — | **MERGED** |
+| WP-H | Đóng gói `OGK.exe` + demo | — | **MERGED** — `packaging/build.ps1` → `dist/OGK/OGK.exe`; hướng dẫn `packaging/README-TEST.md`. |
 
 - **D7 (thuộc WP-G, Important)** Agent tạo token IPC mới mỗi lần khởi động nhưng `IpcClient` của tray không đọc lại → tray cũ bị 401 mãi. Tray: gặp 401 thì đọc lại `data/tray/token` và thử lại một lần.
 - **Lưu ý WP-G:** truyền `agent_dir` (thư mục cài agent) vào AppController để `python.exe`/`pythonw.exe` của agent/tray được bảo vệ; agent khử trùng lệnh theo `id` (WS và heartbeat).
