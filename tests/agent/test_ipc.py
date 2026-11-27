@@ -1,0 +1,227 @@
+"""Kiểm thử IPC cục bộ giữa agent và tray UI (TDD)."""
+import queue
+import threading
+import time
+
+import httpx
+import pytest
+
+from ogk.agent.ipc import IpcServer, IpcState, NOTICE_KINDS, ensure_tray_token, load_tray_token
+
+
+def test_ensure_and_load_tray_token(tmp_path):
+    token_file = tmp_path / "tray" / "token"
+    with pytest.raises(FileNotFoundError):
+        load_tray_token(tmp_path)
+
+    tok1 = ensure_tray_token(tmp_path)
+    assert tok1
+    assert token_file.exists()
+    assert load_tray_token(tmp_path) == tok1
+
+    # Gọi lại không ghi đè token đã có
+    tok2 = ensure_tray_token(tmp_path)
+    assert tok2 == tok1
+
+    # File rỗng sẽ được cấp token mới
+    token_file.write_text("   \n", encoding="utf-8")
+    tok3 = ensure_tray_token(tmp_path)
+    assert tok3 and tok3 != tok1
+
+
+def test_ipc_state_status_defaults_and_provider():
+    state = IpcState()
+    s = state.status()
+    assert set(s.keys()) == {
+        "state", "remaining_sec", "reason", "used_sec", "policy_version", "online", "child_name",
+    }
+
+    state.update_status(state="grace", remaining_sec=45, child_name="Bé An")
+    s2 = state.status()
+    assert s2["state"] == "grace"
+    assert s2["remaining_sec"] == 45
+    assert s2["child_name"] == "Bé An"
+    assert set(s2.keys()) == {
+        "state", "remaining_sec", "reason", "used_sec", "policy_version", "online", "child_name",
+    }
+
+    state.status_provider = lambda: {"state": "locked", "reason": "quota"}
+    s3 = state.status()
+    assert s3["state"] == "locked"
+    assert s3["reason"] == "quota"
+    assert set(s3.keys()) == {
+        "state", "remaining_sec", "reason", "used_sec", "policy_version", "online", "child_name",
+    }
+
+
+def test_ipc_state_notices_ring_and_validation():
+    assert NOTICE_KINDS == frozenset({
+        "started", "warning", "grace", "locked", "blocked_app", "blocked_domain", "request_answered",
+    })
+    state = IpcState()
+    with pytest.raises(ValueError):
+        state.push_notice("invalid_kind", "t", "m")
+
+    ids = []
+    for i in range(120):
+        n = state.push_notice(
+            "warning", f"Cảnh báo {i}", f"Còn {i} phút",
+            subject="quota", rule_by="Phụ huynh", can_request=(i % 2 == 0),
+        )
+        ids.append(n["id"])
+    assert ids == list(range(1, 121))
+
+    all_kept = state.notices(after=0)
+    assert len(all_kept) == 100
+    assert all_kept[0]["id"] == 21
+    assert all_kept[-1]["id"] == 120
+
+    recent = state.notices(after=115)
+    assert [n["id"] for n in recent] == [116, 117, 118, 119, 120]
+
+
+def test_ipc_state_tray_seen_and_requests_queue():
+    now = [100.0]
+    state = IpcState(mono=lambda: now[0])
+    assert state.last_tray_seen == float("-inf")
+    assert state.idle_sec is None
+
+    state.tray_seen(12.5)
+    assert state.idle_sec == 12.5
+    assert state.last_tray_seen == 100.0
+
+    # Hàng đợi hỗ trợ cả API queue.Queue lẫn len/lặp
+    assert state.requests.empty()
+    assert len(state.requests) == 0
+    state.requests.put({"kind": "more_time", "subject": "", "note": "Con làm nốt bài"})
+    assert not state.requests.empty()
+    assert state.requests.qsize() == 1
+    assert len(state.requests) == 1
+    assert list(state.requests) == [{"kind": "more_time", "subject": "", "note": "Con làm nốt bài"}]
+    item = state.requests.get_nowait()
+    assert item["kind"] == "more_time"
+    assert state.requests.empty()
+    with pytest.raises(queue.Empty):
+        state.requests.get_nowait()
+
+
+def test_ipc_state_thread_safety():
+    state = IpcState()
+    errors: list[Exception] = []
+
+    def worker(idx: int):
+        try:
+            for j in range(30):
+                state.push_notice("warning", f"T{idx}", f"M{j}")
+                state.update_status(used_sec=j)
+                state.tray_seen(float(j))
+                state.requests.put({"kind": "more_time", "subject": "", "note": str(j)})
+        except Exception as exc:  # pragma: no cover
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    assert len(state.notices(0)) == 100
+    assert len(state.requests) == 120
+
+
+@pytest.fixture
+def ipc_server():
+    now = [50.0]
+    state = IpcState(mono=lambda: now[0])
+    state.update_status(state="ok", remaining_sec=2700, used_sec=300, policy_version=3, child_name="Bé An")
+    server = IpcServer(state, token="secret-token-123", port=0)
+    server.start()
+    try:
+        yield server, state, now
+    finally:
+        server.stop()
+
+
+def test_ipc_server_requires_valid_token(ipc_server):
+    server, _, _ = ipc_server
+    base = f"http://127.0.0.1:{server.port}"
+    with httpx.Client(base_url=base, timeout=3.0) as client:
+        for method, path in [
+            ("GET", "/status"),
+            ("GET", "/notices"),
+            ("POST", "/heartbeat"),
+            ("POST", "/requests"),
+            ("GET", "/report"),
+            ("GET", "/rule-log"),
+        ]:
+            assert client.request(method, path).status_code == 401
+            assert client.request(method, path, headers={"X-OGK-Token": "wrong"}).status_code == 401
+
+
+def test_ipc_server_endpoints(ipc_server):
+    server, state, now = ipc_server
+    state.push_notice("started", "OGK", "Bắt đầu")
+    state.push_notice("blocked_domain", "Chặn web", "Mạng xã hội", subject="social.example", rule_by="Mẹ", can_request=True)
+
+    base = f"http://127.0.0.1:{server.port}"
+    headers = {"X-OGK-Token": "secret-token-123"}
+    with httpx.Client(base_url=base, headers=headers, timeout=3.0) as client:
+        # GET /status
+        r = client.get("/status")
+        assert r.status_code == 200
+        data = r.json()
+        assert data["state"] == "ok"
+        assert data["remaining_sec"] == 2700
+        assert data["child_name"] == "Bé An"
+
+        # GET /notices?after=1
+        r = client.get("/notices", params={"after": 1})
+        assert r.status_code == 200
+        notices = r.json()
+        assert len(notices) == 1
+        assert notices[0]["id"] == 2
+        assert notices[0]["subject"] == "social.example"
+
+        # POST /heartbeat
+        now[0] = 77.0
+        r = client.post("/heartbeat", json={"idle_sec": 4.2})
+        assert r.status_code == 200
+        assert r.json() == {"ok": True}
+        assert state.idle_sec == 4.2
+        assert state.last_tray_seen == 77.0
+
+        # POST /requests hợp lệ + lỗi kiểm tra
+        r = client.post("/requests", json={"kind": "more_time", "subject": "", "note": "Con làm nốt toán"})
+        assert r.status_code == 201
+        assert r.json() == {"queued": True}
+        assert len(state.requests) == 1
+        assert state.requests.get_nowait()["note"] == "Con làm nốt toán"
+
+        r = client.post("/requests", json={"kind": "unblock", "subject": "edu.example", "note": "Trang học"})
+        assert r.status_code == 201
+        assert state.requests.get_nowait()["kind"] == "unblock"
+
+        assert client.post("/requests", json={"kind": "unknown"}).status_code == 422
+        assert client.post("/requests", json={"kind": "more_time", "note": "x" * 501}).status_code == 422
+        assert client.post("/requests", json={"kind": "unblock", "subject": "a" * 254}).status_code == 422
+
+        # GET /report mặc định và có provider
+        r = client.get("/report")
+        assert r.status_code == 200
+        assert r.json() == {
+            "daily": [], "top_apps": [], "top_domains": [],
+            "blocked": {"apps": 0, "domains": 0}, "pending_requests": 0,
+        }
+        state.report_provider = lambda: {
+            "daily": [{"day": "2026-11-27", "minutes": 40}],
+            "top_apps": [{"name": "code.exe", "minutes": 30}],
+            "top_domains": [{"domain": "khanacademy.org", "count": 5}],
+            "blocked": {"apps": 1, "domains": 2},
+            "pending_requests": 1,
+        }
+        assert client.get("/report").json()["blocked"] == {"apps": 1, "domains": 2}
+
+        # GET /rule-log mặc định và có provider
+        assert client.get("/rule-log").json() == []
+        state.audit_provider = lambda: [{"action": "policy_updated", "actor": "parent", "ts": "2026-11-27T10:00:00Z"}]
+        assert len(client.get("/rule-log").json()) == 1

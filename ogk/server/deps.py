@@ -20,7 +20,7 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
-def current_parent(request: Request, db: Session = Depends(get_db)) -> Parent:
+def current_session(request: Request, db: Session = Depends(get_db)) -> WebSession:
     token = request.cookies.get(SESSION_COOKIE)
     if not token:
         raise HTTPException(401, "Chưa đăng nhập")
@@ -28,16 +28,60 @@ def current_parent(request: Request, db: Session = Depends(get_db)) -> Parent:
     if ws is None or ws.expires_at <= clock.now():
         raise HTTPException(401, "Phiên đã hết hạn")
     request.state.web_session = ws
-    return db.get(Parent, ws.parent_id)
+    return ws
 
 
-async def require_csrf(request: Request, parent: Parent = Depends(current_parent)) -> Parent:
+def current_parent(request: Request, db: Session = Depends(get_db)) -> Parent:
+    ws = current_session(request, db)
+    if ws.role == "child-view":
+        raise HTTPException(403, "Không có quyền phụ huynh")
+    parent = db.get(Parent, ws.parent_id)
+    if parent is None:
+        raise HTTPException(401, "Phiên không hợp lệ")
+    if parent.role != "parent":
+        raise HTTPException(403, "Chỉ tài khoản phụ huynh mới có quyền")
+    return parent
+
+
+def current_admin(request: Request, db: Session = Depends(get_db)) -> Parent:
+    ws = current_session(request, db)
+    if ws.role != "admin":
+        raise HTTPException(403, "Yêu cầu quyền quản trị")
+    parent = db.get(Parent, ws.parent_id)
+    if parent is None or parent.role != "admin":
+        raise HTTPException(403, "Yêu cầu quyền quản trị")
+    return parent
+
+
+def allow_child_or_parent(child_id: int, request: Request, db: Session = Depends(get_db)) -> Child:
+    ws = current_session(request, db)
+    if ws.role == "child-view":
+        if ws.child_id != child_id:
+            raise HTTPException(403, "Không có quyền xem dữ liệu trẻ khác")
+        child = db.get(Child, child_id)
+        if child is None:
+            raise HTTPException(404, "Không tìm thấy")
+        return child
+    parent = current_parent(request, db)
+    return get_owned_child(db, parent, child_id)
+
+
+async def _check_csrf(request: Request, ws: WebSession) -> None:
     sent = request.headers.get("X-CSRF-Token")
     if sent is None and request.headers.get("content-type", "").startswith(
             ("application/x-www-form-urlencoded", "multipart/form-data")):
         sent = (await request.form()).get("csrf_token")
-    if not sent or not hmac.compare_digest(str(sent), request.state.web_session.csrf_token):
+    if not sent or not hmac.compare_digest(str(sent), ws.csrf_token):
         raise HTTPException(403, "CSRF token không hợp lệ")
+
+
+async def require_session_csrf(request: Request, ws: WebSession = Depends(current_session)) -> WebSession:
+    await _check_csrf(request, ws)
+    return ws
+
+
+async def require_csrf(request: Request, parent: Parent = Depends(current_parent)) -> Parent:
+    await _check_csrf(request, request.state.web_session)
     return parent
 
 

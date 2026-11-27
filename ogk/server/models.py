@@ -45,6 +45,8 @@ class WebSession(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     parent_id: Mapped[int] = mapped_column(ForeignKey("parents.id", ondelete="CASCADE"))
+    role: Mapped[str] = mapped_column(String(15), default="parent")
+    child_id: Mapped[int | None] = mapped_column(ForeignKey("children.id", ondelete="CASCADE"), default=None)
     csrf_token: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
@@ -56,6 +58,7 @@ class Child(Base):
     parent_id: Mapped[int] = mapped_column(ForeignKey("parents.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(50))
     birth_year: Mapped[int]
+    child_password_hash: Mapped[str | None] = mapped_column(String(255), default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
     parent: Mapped[Parent] = relationship(back_populates="children")
     devices: Mapped[list["Device"]] = relationship(back_populates="child")
@@ -131,6 +134,16 @@ class ChildRequest(Base):
     response: Mapped[str] = mapped_column(String(500), default="")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+class DailyUsage(Base):
+    __tablename__ = "daily_usage"
+    __table_args__ = (UniqueConstraint("device_id", "day"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    child_id: Mapped[int] = mapped_column(ForeignKey("children.id", ondelete="CASCADE"), index=True)
+    device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), index=True)
+    day: Mapped[str] = mapped_column(String(10), index=True)
+    used_sec: Mapped[int] = mapped_column(default=0)
 
 
 class AuditLog(Base):

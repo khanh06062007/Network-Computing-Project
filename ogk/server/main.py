@@ -1,3 +1,5 @@
+import threading
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
@@ -5,18 +7,42 @@ from fastapi import FastAPI
 from sqlalchemy.orm import sessionmaker
 
 from ogk.server import models  # noqa: F401  (đăng ký bảng vào Base.metadata)
-from ogk.server import routes_auth, routes_children, routes_devices, routes_events, routes_policy
+from ogk.server import (clock, retention, routes_admin, routes_auth, routes_children, routes_devices,
+                        routes_events, routes_policy, routes_reports, routes_requests, routes_ws)
 from ogk.server.config import Settings
 from ogk.server.db import Base, make_engine
 from ogk.server.ratelimit import RateLimiter
 
+_PURGE_INTERVAL_SEC = 86400
+
 
 def create_app(settings: Settings) -> FastAPI:
-    app = FastAPI(title="OGK Server")
     engine = make_engine(settings.db_url)
     Base.metadata.create_all(engine)
+    SessionLocal = sessionmaker(engine, expire_on_commit=False)
+    with SessionLocal() as s:
+        retention.purge(s, clock.now())
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        stop = threading.Event()
+
+        def _loop():
+            while not stop.wait(_PURGE_INTERVAL_SEC):
+                with app.state.sessionmaker() as s:
+                    retention.purge(s, clock.now())
+
+        t = threading.Thread(target=_loop, daemon=True, name="ogk-retention")
+        t.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            t.join(timeout=5)
+
+    app = FastAPI(title="OGK Server", lifespan=lifespan)
     app.state.settings = settings
-    app.state.sessionmaker = sessionmaker(engine, expire_on_commit=False)
+    app.state.sessionmaker = SessionLocal
     app.state.signing_key = load_pem_private_key(Path(settings.signing_key_path).read_bytes(), None)
     app.state.login_limiter = RateLimiter(20, 60)
     app.state.enroll_limiter = RateLimiter(10, 60)
@@ -25,6 +51,10 @@ def create_app(settings: Settings) -> FastAPI:
     app.include_router(routes_devices.router)
     app.include_router(routes_policy.router)
     app.include_router(routes_events.router)
+    app.include_router(routes_requests.router)
+    app.include_router(routes_reports.router)
+    app.include_router(routes_ws.router)
+    app.include_router(routes_admin.router)
 
     @app.get("/health")
     def health():

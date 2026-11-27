@@ -1,17 +1,19 @@
 import secrets
 from datetime import timedelta
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from ogk.server import audit, clock
 from ogk.server.db import get_db
 from ogk.server.deps import (ACCESS_TTL, client_ip, current_device, get_owned_child, get_owned_device,
                              issue_access_token, require_csrf)
-from ogk.server.models import Child, Command, Device, EnrollCode, Parent
+from ogk.server.models import Child, Command, DailyUsage, Device, EnrollCode, Parent
 from ogk.server.routes_policy import latest
 from ogk.server.security import new_token, sha256_hex
 
@@ -19,6 +21,7 @@ router = APIRouter(tags=["devices"])
 
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 CODE_TTL = timedelta(minutes=10)
+_VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
 
 class EnrollIn(BaseModel):
@@ -38,7 +41,7 @@ class HeartbeatIn(BaseModel):
 
 
 class CommandIn(BaseModel):
-    kind: Literal["lock", "unlock", "add_time"]
+    kind: Literal["lock", "unlock", "add_time", "wipe"]
     arg: int = 0
 
     @model_validator(mode="after")
@@ -46,7 +49,7 @@ class CommandIn(BaseModel):
         if self.kind == "add_time" and not 1 <= self.arg <= 240:
             raise ValueError("add_time cần arg 1..240 phút")
         if self.kind != "add_time" and self.arg != 0:
-            raise ValueError("lock/unlock không nhận arg")
+            raise ValueError("lệnh này không nhận arg")
         return self
 
 
@@ -126,6 +129,12 @@ def revoke_device(device_id: int, request: Request, parent: Parent = Depends(req
 def heartbeat(body: HeartbeatIn, device: Device = Depends(current_device), db: Session = Depends(get_db)):
     device.policy_version, device.quota_used_sec = body.policy_version, body.quota_used_sec
     now = clock.now()
+    day = now.astimezone(_VN_TZ).date().isoformat()
+    db.execute(
+        sqlite_insert(DailyUsage)
+        .values(child_id=device.child_id, device_id=device.id, day=day, used_sec=body.quota_used_sec)
+        .on_conflict_do_update(index_elements=["device_id", "day"], set_={"used_sec": body.quota_used_sec})
+    )
     pending = list(db.scalars(select(Command).where(Command.device_id == device.id, Command.delivered_at.is_(None))
                               .order_by(Command.id)))
     for c in pending:
