@@ -55,6 +55,10 @@ def main(argv=None) -> int:
             shutil.copyfile(a.pubkey, settings.pubkey)
         if a.ca:
             shutil.copyfile(a.ca, settings.ca)
+        if settings.server_url.lower().startswith("https://") and not settings.ca.exists():
+            print(f"Server dùng https:// nhưng chưa có chứng chỉ CA ({settings.ca}). "
+                  "Chép certs\\ca.pem từ máy server rồi thêm --ca certs\\ca.pem vào lệnh enroll.")
+            return 2
         if a.pin:
             store.set("tls_pin", normalize_pin(a.pin))
         else:
@@ -96,7 +100,7 @@ def main(argv=None) -> int:
 
     tray_proc = None if a.no_tray else _launch_tray()
     if tray_proc is not None:
-        agent.ipc.tray_pid = tray_proc.pid  # G2: chỉ heartbeat từ tray này mới được tin
+        agent.ipc.set_tray(tray_proc.pid)  # G2: chỉ heartbeat từ tray này mới được tin
     agent.ipc.trust_any_peer = a.no_tray  # chỉ để thử: không có tray nên nhận mọi peer
 
     proxies = []

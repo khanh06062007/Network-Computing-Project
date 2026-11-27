@@ -290,7 +290,7 @@ class Agent:
         self._watchdog_last_launch = m
         self._watchdog_pending = bool(pid)
         if pid:
-            self.ipc.tray_pid = int(pid)
+            self.ipc.set_tray(int(pid))
 
     def tick(self) -> Decision:
         m = self._mono()
@@ -353,6 +353,9 @@ class Agent:
                     subject="grace",
                     rule_by=self._rule_by(),
                 )
+        # NT1: tạm dừng vẫn giữ khóa của phụ huynh và lịch; quota/app/DNS bỏ qua vì trẻ không thấy lý do
+        enforce_lock = not self.paused or d.reason in ("parent", "schedule")
+        if enforce_lock:
             if d.became_locked:
                 self._event("locked", d.reason or "quota", policy_id=policy.version)
                 if self.ipc is not None:

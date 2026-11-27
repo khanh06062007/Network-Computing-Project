@@ -90,3 +90,22 @@ def test_dpapi_key_created_once_and_reused(settings, tmp_path):
     f = tmp_path / "data_key.dpapi"
     assert len(key) == 32 and f.exists() and key not in f.read_bytes()
     assert crypto.load_data_key(s) == key
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI chỉ có trên Windows")
+def test_missing_key_with_encrypted_db_refuses_start(app, settings, tmp_path):
+    from ogk.server.main import create_app
+    _orm_child(app)  # DB đã có giá trị "v1:"
+    with pytest.raises(RuntimeError, match="OGK_DATA_KEY"):
+        create_app(settings.model_copy(update={"data_key": None}))
+    assert not (tmp_path / "data_key.dpapi").exists()  # không tạo khóa mới đè lên dữ liệu cũ
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI chỉ có trên Windows")
+def test_new_dpapi_key_on_fresh_db_logs_backup(settings, caplog):
+    import logging
+
+    from ogk.server.main import create_app
+    with caplog.at_level(logging.WARNING, logger="ogk.server.crypto"):
+        create_app(settings.model_copy(update={"data_key": None}))
+    assert base64.b64encode(crypto._key).decode() in caplog.text and "OGK_DATA_KEY" in caplog.text

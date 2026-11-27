@@ -21,3 +21,9 @@ def test_status_after_store_written(tmp_path):
     s.set("child_id", "2")
     r = _cli(tmp_path, "status")
     assert r.returncode == 0 and "thiết bị 5" in r.stdout and "Sự kiện chờ gửi: 0" in r.stdout
+
+
+def test_enroll_https_without_ca_exits_2(tmp_path):
+    r = _cli(tmp_path, "enroll", "--code", "ABCD1234", "--server", "https://127.0.0.1:9")
+    assert r.returncode == 2, r.stderr
+    assert "--ca" in r.stdout and "Traceback" not in r.stderr

@@ -57,9 +57,15 @@ OGK.exe tray
 OGK.exe service install|start|stop|remove
 ```
 
+`OGK.exe service --startup auto install` cài service OGKAgent chạy thẳng từ bản đóng gói (SCM gọi
+`OGK.exe service-run`, không cần `.venv`). Cần PowerShell **Run as Administrator** và phải `agent enroll`
+trước (dữ liệu ở `%ProgramData%\OGK`). **Nên dùng máy ảo**: service khóa màn hình thật, tắt ứng dụng bị chặn
+và đổi DNS hệ thống. Đặt `dist\OGK` ở chỗ cố định (vd. `C:\OGK`) trước khi cài, vì service ghi đường dẫn tuyệt đối
+của `OGK.exe`. Gỡ: `OGK.exe service stop` rồi `OGK.exe service remove`.
+
 ## 3. Triển khai đầy đủ (server có TLS + agent dạng service)
 
-Phần này cần mã nguồn và `.venv` như trong `README.md`, vì `scripts\install_agent.ps1` cài service bằng Python của `.venv`. **Nên dùng máy ảo** cho máy của trẻ: service đổi DNS hệ thống, khóa màn hình thật và tắt ứng dụng bị chặn.
+Cách dưới dùng mã nguồn và `.venv` như trong `README.md` (`scripts\install_agent.ps1` cài service bằng Python của `.venv`, kèm SCM Recovery); muốn dùng bản đóng gói thì xem `OGK.exe service --startup auto install` ở mục 2. **Nên dùng máy ảo** cho máy của trẻ: service đổi DNS hệ thống, khóa màn hình thật và tắt ứng dụng bị chặn.
 
 **Máy server** (PowerShell thường, trong thư mục dự án):
 

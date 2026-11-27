@@ -6,23 +6,36 @@ from pathlib import Path
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import Engine, text
 from sqlalchemy.orm import sessionmaker
 
 from ogk.server import models  # noqa: F401  (đăng ký bảng vào Base.metadata)
 from ogk.server import (clock, crypto, retention, routes_admin, routes_auth, routes_children, routes_devices,
                         routes_events, routes_policy, routes_reports, routes_requests, routes_ws, web)
 from ogk.server.config import Settings
-from ogk.server.db import Base, make_engine
+from ogk.server.db import Base, add_missing_columns, make_engine
 from ogk.server.ratelimit import RateLimiter
 
 _PURGE_INTERVAL_SEC = 86400
 log = logging.getLogger(__name__)
 
 
+def _has_ciphertext(engine: Engine) -> bool:
+    """DB đã có giá trị mã hóa "v1:" ở bất kỳ cột EncryptedText nào chưa."""
+    with engine.connect() as c:
+        for t in Base.metadata.sorted_tables:
+            for col in t.columns:
+                if isinstance(col.type, crypto.EncryptedText) and c.execute(
+                        text(f'SELECT 1 FROM "{t.name}" WHERE "{col.name}" LIKE :p LIMIT 1'), {"p": "v1:%"}).first():
+                    return True
+    return False
+
+
 def create_app(settings: Settings) -> FastAPI:
-    crypto.set_key(crypto.load_data_key(settings))
     engine = make_engine(settings.db_url)
     Base.metadata.create_all(engine)
+    add_missing_columns(engine, Base.metadata)
+    crypto.set_key(crypto.load_data_key(settings, lambda: _has_ciphertext(engine)))
     SessionLocal = sessionmaker(engine, expire_on_commit=False)
     with SessionLocal() as s:
         retention.purge(s, clock.now())

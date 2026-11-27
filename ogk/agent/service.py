@@ -1,7 +1,7 @@
 """Windows Service cho OGK Agent (chạy dưới LocalSystem).
 
 Cài/gỡ: xem scripts/install_agent.ps1. SCM khởi động `python.exe service.py` không tham số →
-nhánh StartServiceCtrlDispatcher ở cuối file.
+nhánh StartServiceCtrlDispatcher ở cuối file; bản đóng gói chạy `OGK.exe service-run`.
 """
 if __name__ == "__main__":  # SCM chạy python.exe gốc: tự thêm venv + gốc dự án vào sys.path
     import site as _site
@@ -37,13 +37,19 @@ def _tray_pythonw() -> str:
     return str(pyw if pyw.exists() else sys.executable)
 
 
+def _exe_target() -> tuple[str, str]:
+    """(exe, tham số) SCM dùng để chạy service: OGK.exe đóng gói hoặc python.exe gốc + file này."""
+    if getattr(sys, "frozen", False):
+        return sys.executable, "service-run"
+    return sys._base_executable, f'"{__file__}"'
+
+
 class OGKAgentService(win32serviceutil.ServiceFramework):
     _svc_name_ = "OGKAgent"
     _svc_display_name_ = "OGK - Ho tro su dung may tinh"
     _svc_description_ = ("Đếm thời gian sử dụng và áp luật phụ huynh đặt. Minh bạch với trẻ: "
                          "biểu tượng khay luôn hiển thị khi agent chạy.")
-    _exe_name_ = sys._base_executable
-    _exe_args_ = f'"{__file__}"'
+    _exe_name_, _exe_args_ = _exe_target()
 
     def __init__(self, args):
         super().__init__(args)

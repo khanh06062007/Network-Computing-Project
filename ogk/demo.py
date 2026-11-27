@@ -199,7 +199,7 @@ def run(env: DemoEnv, open_browser: bool = True, tray: bool = True, once: bool =
     agent.ipc.trust_any_peer = not tray
     if tray:
         proc = _launch_tray(env)
-        agent.ipc.tray_pid = proc.pid
+        agent.ipc.set_tray(proc.pid)
         env._cleanup.append(lambda: proc.poll() is None and proc.terminate())
     if open_browser:
         webbrowser.open(f"{env.base_url}/web/login")

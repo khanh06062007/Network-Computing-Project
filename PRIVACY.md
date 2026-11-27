@@ -2,7 +2,7 @@
 
 > "Công cụ đồng hành, không phải phần mềm theo dõi lén." Tài liệu này là bảng bắt buộc của đề bài (F3). Trường nào không giải thích được mục đích thì không có trong lược đồ.
 
-Các mục ghi **(đang hoàn thiện)** thuộc gói WP-F/WP-G, chưa có trong code ở thời điểm viết (28/11/2026).
+Các mục ghi **(đang hoàn thiện)** chưa có trong code ở thời điểm viết (28/11/2026).
 
 ## 1. Nguyên tắc
 
@@ -19,7 +19,7 @@ Các mục ghi **(đang hoàn thiện)** thuộc gói WP-F/WP-G, chưa có trong
 | `parents.password_hash` | Xác thực, Argon2id, không lưu mật khẩu gốc | Như trên | Không ai (chỉ để so khớp) |
 | `parents.role`, `failed_logins`, `locked_until` | Phân quyền parent/admin; khóa tạm 15 phút sau 5 lần sai | Như trên; bộ đếm về 0 khi đăng nhập đúng | Hệ thống |
 | `web_sessions.token_hash`, `csrf_token`, `role`, `child_id`, `expires_at` | Phiên đăng nhập web phía server (cookie chỉ chứa token ngẫu nhiên, DB lưu SHA-256), chống CSRF | Hết hiệu lực sau 12 h; xóa khi đăng xuất hoặc khi đặt lại mật khẩu child-view | Hệ thống |
-| `children.name` | Hiển thị trên dashboard và tray | Đến khi phụ huynh xóa hồ sơ | Phụ huynh của trẻ, chính trẻ. Mã hóa AES-GCM **(đang hoàn thiện)** |
+| `children.name` | Hiển thị trên dashboard và tray | Đến khi phụ huynh xóa hồ sơ | Phụ huynh của trẻ, chính trẻ. Mã hóa AES-GCM (xem "Mã hóa và sao lưu khóa") |
 | `children.birth_year` | Chỉ lưu năm sinh, không lưu ngày, để chọn chính sách theo độ tuổi (mặc định 6–11) | Như trên | Phụ huynh |
 | `children.child_password_hash` | Mật khẩu xem của trẻ (vai trò `child-view`), Argon2id | Như trên | Không ai |
 | `devices.fingerprint_hash` | SHA-256 của MachineGuid, nhận diện máy đã ghép, không lưu giá trị gốc | Đến khi gỡ thiết bị (giữ bản ghi `revoked_at` để thu hồi token) | Hệ thống |
@@ -30,18 +30,26 @@ Các mục ghi **(đang hoàn thiện)** thuộc gói WP-F/WP-G, chưa có trong
 | `events.ts, device_id, child_id, type, subject, duration_sec, policy_id` | Lược đồ sự kiện F3: báo cáo thời lượng, top 10 app/miền, số lần chặn | **90 ngày**, xóa tự động | Phụ huynh, trẻ (dạng báo cáo tổng hợp) |
 | `events.event_id` *(thêm ngoài đề)* | Xem §4 | 90 ngày | Hệ thống |
 | `commands.kind`, `arg`, `delivered_at` | Lệnh khẩn: khóa, mở, cộng giờ, xóa dữ liệu. Giao đúng một lần | Chưa có tác vụ tự xóa (bản ghi chỉ có loại lệnh và số phút) | Hệ thống; hành động được ghi vào `audit_log` |
-| `child_requests.kind`, `subject`, `note`, `status`, `response` | "Xin thêm giờ" / "Con nghĩ trang này bị chặn nhầm" (NT3) và phản hồi của phụ huynh | **90 ngày** | Phụ huynh và trẻ. Mã hóa AES-GCM `note`/`response` **(đang hoàn thiện)** |
+| `child_requests.kind`, `subject`, `note`, `status`, `response` | "Xin thêm giờ" / "Con nghĩ trang này bị chặn nhầm" (NT3) và phản hồi của phụ huynh | **90 ngày** | Phụ huynh và trẻ. Mã hóa AES-GCM `note`/`response` |
 | `daily_usage.day`, `used_sec` | Biểu đồ thời lượng theo ngày/tuần | **90 ngày** | Phụ huynh, trẻ |
 | `audit_log.actor, action, ts, ip, old_json, new_json` | Nhật ký kiểm toán F4: ai, lúc nào, từ IP nào, giá trị cũ/mới | **90 ngày** | Phụ huynh (có IP); trẻ xem được nhưng **không có IP** (`/device/audit`, `/children/{id}/audit` với child-view) |
 
 Admin (`GET /admin/stats`) chỉ thấy **số lượng** phụ huynh/trẻ/thiết bị/sự kiện, không đọc dữ liệu của trẻ.
+
+**Mã hóa và sao lưu khóa.** `children.name`, `child_requests.note`/`response` và `audit_log.old_json`/`new_json` được
+mã hóa AES-GCM (`ogk/server/crypto.py`, giá trị bắt đầu bằng `v1:`). Khóa 32 byte lấy từ biến `OGK_DATA_KEY` (base64);
+nếu không đặt, server tạo khóa ngẫu nhiên và bọc DPAPI vào `data_key.dpapi` cạnh khóa ký. Lần tạo đó server ghi
+**một lần** vào log chuỗi base64 của khóa: hãy chép chuỗi này ra nơi an toàn (trình quản lý mật khẩu), rồi xóa dòng log
+nếu cần. File DPAPI chỉ mở được trên đúng máy đã tạo nó. Mất file hoặc chuyển máy thì đặt `OGK_DATA_KEY` bằng chuỗi đã
+sao lưu. Nếu DB đã có dữ liệu `v1:` mà không tìm thấy khóa, server **từ chối khởi động** thay vì tạo khóa mới (khóa mới
+sẽ làm mất toàn bộ dữ liệu cũ).
 
 ## 3. Dữ liệu trên máy của trẻ (`%ProgramData%\OGK`, ACL chỉ SYSTEM + Administrators được ghi)
 
 | Khóa / bảng (`agent.db`) | Mục đích | Thời hạn lưu | Ai xem được |
 |---|---|---|---|
 | kv `device_id`, `child_id`, `server_url` | Định danh thiết bị sau khi ghép đôi | Đến khi gỡ agent (`install_agent.ps1 -Uninstall -Purge`) | SYSTEM/Admin |
-| kv `access_token` (JWT 15 phút), `refresh_token` | Xác thực với server | Xoay vòng liên tục | SYSTEM/Admin. Bọc DPAPI machine scope **(đang hoàn thiện)** |
+| kv `access_token` (JWT 15 phút), `refresh_token` | Xác thực với server | Xoay vòng liên tục | SYSTEM/Admin. Bọc DPAPI machine scope |
 | kv `policy_json`, `policy_sig` | Bản sao chính sách đã ký để áp luật khi mất mạng; kiểm lại chữ ký mỗi lần nạp | Đến khi có phiên bản mới | SYSTEM/Admin; trẻ xem nội dung luật qua "Nhật ký thay đổi luật" |
 | kv `last_sync`, `last_trusted` | Mốc đồng bộ cuối (fail-closed sau 7 ngày) và mốc giờ tin cậy (chống chỉnh đồng hồ) | Ghi đè liên tục | SYSTEM/Admin |
 | kv `parent_lock` | Lệnh "khóa ngay" vẫn còn sau khi khởi động lại | Đến lệnh mở khóa | SYSTEM/Admin |
@@ -83,6 +91,6 @@ Ngoài ra, khi tray bị tắt liên tục và agent tạm dừng áp luật, ag
   - Server ghi audit `device_enrolled` (thời điểm, IP, thiết bị, trẻ).
 - Trẻ luôn biết mình đang được hỗ trợ:
   - Biểu tượng khay luôn hiện và có thông báo khi khởi động.
-  - Nếu biểu tượng khay không hiện được sau 3 lần khởi chạy, agent **tạm dừng áp luật**: không đếm giờ, không khóa, không chặn. Dashboard báo đỏ cho phụ huynh khi heartbeat gửi `status="paused"` (phía agent **đang hoàn thiện**, G1).
+  - Nếu biểu tượng khay không hiện được sau 3 lần khởi chạy, agent **tạm dừng áp luật**: không đếm giờ, không tắt ứng dụng, không chặn DNS. Chỉ còn lệnh "Khóa" của phụ huynh và lịch tuần (ngoài khung giờ thì khóa) vẫn áp dụng. Dashboard báo đỏ cho phụ huynh khi heartbeat gửi `status="paused"` (xem "Đánh đổi NT1" trong `docs/ACCEPTANCE.md`).
 - Sản phẩm **không**: đọc nội dung tin nhắn, email, tài liệu; ẩn tiến trình, ẩn service hay chống gỡ kiểu mã độc (service hiện tên "OGK" trong `services.msc`, gỡ bằng script công khai); gửi dữ liệu tới bên thứ ba. Không dùng để giám sát người lớn hoặc máy của người khác. Không thử nghiệm trên trẻ em thật khi chưa có sự đồng ý.
-- **Kênh truyền:** hiện chạy HTTP trong LAN lab. TLS 1.2+ với CA tự ký và ghim chứng chỉ ở agent **(đang hoàn thiện)**. Chính sách đã được bảo vệ toàn vẹn bằng chữ ký Ed25519, kể cả khi chưa có TLS.
+- **Kênh truyền:** TLS 1.2+ với CA tự ký (`scripts/gen_tls.py`), agent chỉ tin CA đó và ghim vân tay SHA-256 chứng chỉ server. Chế độ demo (`OGK.exe demo`) chạy HTTP trên 127.0.0.1. Chính sách còn được bảo vệ toàn vẹn bằng chữ ký Ed25519.

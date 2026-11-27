@@ -17,13 +17,14 @@ KEY = Ed25519PrivateKey.generate()
 
 
 class Env:
-    def __init__(self, tmp_path, quota_min=90):
+    def __init__(self, tmp_path, quota_min=90, schedule=None):
         self.m, self.w = 0.0, T0
         self.locked, self.idle, self.lock_calls = False, 0.0, []
         self.store = LocalStore(tmp_path / "a.db")
         self.clock = TrustedClock(self.store, mono=lambda: self.m, wall=lambda: self.w)
         self.cache = PolicyCache(self.store, KEY.public_key(), child_id=1)
-        body = {**default_policy_body().model_dump(), "weekday_quota_min": quota_min, "schedule": ["1" * 48] * 7}
+        body = {**default_policy_body().model_dump(), "weekday_quota_min": quota_min,
+                "schedule": schedule or ["1" * 48] * 7}
         p = Policy(child_id=1, version=2, issued_at=T0, **body)
         assert self.cache.accept(p.model_dump(mode="json"), sign_policy(p, KEY), now=T0)
         self.agent = Agent(self.store, self.cache, self.clock, Limiter(self.store), syncer=None, tz=TZ,
@@ -771,3 +772,30 @@ def test_g4_service_accepts_shutdown():
     fake = SimpleNamespace(stop=threading.Event(), ReportServiceStatus=lambda s: None)
     OGKAgentService.SvcShutdown(fake)
     assert fake.stop.is_set()
+
+
+# ---------------- NT1: tạm dừng vẫn giữ khóa của phụ huynh + lịch ----------------
+
+def test_paused_still_applies_parent_lock(tmp_path):
+    env = Env(tmp_path)
+    env.agent.paused = True
+    env.agent.commands.put({"id": 1, "kind": "lock"})
+    env.run(1)
+    assert env.lock_calls == [1.0]
+    env.run(6)
+    assert len(env.lock_calls) >= 2  # vẫn khóa lại định kỳ
+    assert env.agent.limiter.used_sec == 0  # tạm dừng: không đếm quota
+
+
+def test_paused_still_applies_schedule(tmp_path):
+    env = Env(tmp_path, schedule=["0" * 48] * 7)  # ngoài khung giờ cho phép
+    env.agent.paused = True
+    env.run(1)
+    assert env.lock_calls == [1.0]
+
+
+def test_paused_skips_quota_runout(tmp_path):
+    env = Env(tmp_path, quota_min=0)
+    env.agent.paused = True
+    env.run(10)
+    assert env.lock_calls == []

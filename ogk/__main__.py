@@ -40,6 +40,14 @@ def main(argv=None) -> int:
         from ogk.agent.service import OGKAgentService
         win32serviceutil.HandleCommandLine(OGKAgentService, argv=["OGK service", *rest])
         return 0
+    if cmd == "service-run":  # SCM gọi OGK.exe service-run (bản đóng gói)
+        import servicemanager
+
+        from ogk.agent.service import OGKAgentService
+        servicemanager.Initialize()
+        servicemanager.PrepareToHostSingle(OGKAgentService)
+        servicemanager.StartServiceCtrlDispatcher()
+        return 0
     print(USAGE)
     return 0 if cmd in ("-h", "--help", "help") else 2
 

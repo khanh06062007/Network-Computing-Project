@@ -80,6 +80,13 @@ def parent_pids(pid: int) -> list[int]:
         return []
 
 
+def process_create_time(pid: int) -> float | None:
+    try:
+        return psutil.Process(pid).create_time()
+    except psutil.Error:
+        return None
+
+
 class _RequestQueue:
     """Hàng đợi thread-safe giới hạn dung lượng, hỗ trợ cả queue.Queue lẫn len()/duyệt."""
 
@@ -152,16 +159,22 @@ class IpcState:
         self.status_provider: Callable[[], dict] | None = None
         # G2: chỉ tray do agent khởi chạy (hoặc tiến trình con của nó) được báo idle/còn sống
         self.tray_pid: int | None = None
+        self.tray_ctime: float | None = None  # create_time của tray: chống PID bị cấp lại cho tiến trình khác
         self.trust_any_peer = False  # console --no-tray: chỉ để thử
         self.on_spoof: Callable[[], None] | None = None
         self.peer_pid: Callable[[int, int], int | None] = peer_pid_of_port
         self.parent_pids: Callable[[int], list[int]] = parent_pids
+        self.create_time: Callable[[int], float | None] = process_create_time
+
+    def set_tray(self, pid: int) -> None:
+        """Ghi nhớ tray do agent khởi chạy: PID + create_time (cả hai phải khớp khi kiểm tra peer)."""
+        self.tray_pid, self.tray_ctime = pid, self.create_time(pid)
 
     def is_tray_peer(self, peer_port: int, server_port: int) -> bool:
         if self.trust_any_peer:
             return True
         root = self.tray_pid
-        if not root:
+        if not root or self.tray_ctime is None or self.create_time(root) != self.tray_ctime:
             return False
         try:
             pid = self.peer_pid(peer_port, server_port)

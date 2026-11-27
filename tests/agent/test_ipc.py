@@ -158,7 +158,7 @@ def ipc_server():
     now = [50.0]
     state = IpcState(mono=lambda: now[0])
     state.update_status(state="ok", remaining_sec=2700, used_sec=300, policy_version=3, child_name="Bé An")
-    state.tray_pid = os.getpid()  # G2: tiến trình test đóng vai tray (tra PID thật qua psutil)
+    state.set_tray(os.getpid())  # G2: tiến trình test đóng vai tray (tra PID thật qua psutil)
     server = IpcServer(state, token="secret-token-123", port=0)
     server.start()
     try:
@@ -274,7 +274,8 @@ def test_g2_heartbeat_only_from_tray_pid_or_child(ipc_server):
     base = f"http://127.0.0.1:{server.port}"
 
     # Peer là tiến trình khác (không phải tray, không phải con của tray) → bỏ qua idle_sec
-    state.tray_pid = 4242
+    state.create_time = lambda pid: 1.0
+    state.set_tray(4242)
     state.parent_pids = lambda pid: [1, 2]
     now[0] = 90.0
     with httpx.Client(base_url=base, headers=headers, timeout=3.0) as client:
@@ -296,3 +297,18 @@ def test_g2_heartbeat_only_from_tray_pid_or_child(ipc_server):
         state.trust_any_peer = True
         client.post("/heartbeat", json={"idle_sec": 6})
         assert state.idle_sec == 6
+
+
+def test_tray_pid_reuse_rejected():
+    state = IpcState()
+    ctimes = {4242: 100.0}
+    state.create_time = lambda pid: ctimes.get(pid)
+    state.peer_pid = lambda peer_port, server_port: 4242
+    state.parent_pids = lambda pid: []
+    state.set_tray(4242)
+    assert state.tray_pid == 4242 and state.is_tray_peer(1, 2)
+    ctimes[4242] = 200.0  # tray đã chết, Windows cấp lại PID 4242 cho tiến trình khác
+    assert not state.is_tray_peer(1, 2)
+    state.create_time = lambda pid: None  # không tra được create_time → không tin
+    state.set_tray(4242)
+    assert not state.is_tray_peer(1, 2)
