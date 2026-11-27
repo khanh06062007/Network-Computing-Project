@@ -1,0 +1,73 @@
+"""Đồng bộ với server: heartbeat, tải chính sách đã ký, gửi lô sự kiện; tự refresh token, chịu mất mạng."""
+from datetime import datetime
+
+import httpx
+
+from ogk.agent.clock import TrustedClock
+from ogk.agent.policy_cache import PolicyCache
+from ogk.agent.store import LocalStore
+
+BATCH = 500
+
+
+class DeviceRevoked(Exception):
+    """Refresh token bị từ chối: phụ huynh đã gỡ thiết bị (hoặc token bị thu hồi)."""
+
+
+class ServerClient:
+    def __init__(self, http: httpx.Client, store: LocalStore):
+        self.http, self.store = http, store
+
+    def _save(self, d: dict) -> None:
+        for k in ("device_id", "child_id", "access_token", "refresh_token"):
+            if k in d:
+                self.store.set(k, str(d[k]))
+
+    def enroll(self, code: str, fingerprint: str) -> dict:
+        d = self.http.post("/enroll", json={"code": code, "fingerprint": fingerprint}).raise_for_status().json()
+        self._save(d)
+        return d
+
+    def _send(self, method: str, path: str, **kw) -> httpx.Response:
+        return self.http.request(method, path, headers={"Authorization": f"Bearer {self.store.get('access_token')}"},
+                                 **kw)
+
+    def request(self, method: str, path: str, **kw) -> httpx.Response:
+        r = self._send(method, path, **kw)
+        if r.status_code != 401:
+            return r
+        r = self.http.post("/token/refresh", json={"device_id": int(self.store.get("device_id")),
+                                                    "refresh_token": self.store.get("refresh_token")})
+        if r.status_code == 401:
+            raise DeviceRevoked()
+        self._save(r.raise_for_status().json())
+        return self._send(method, path, **kw)
+
+
+class Syncer:
+    def __init__(self, client: ServerClient, store: LocalStore, cache: PolicyCache, clock: TrustedClock):
+        self.client, self.store, self.cache, self.clock = client, store, cache, clock
+
+    def _json(self, method: str, path: str, **kw) -> dict:
+        return self.client.request(method, path, **kw).raise_for_status().json()
+
+    def sync_once(self, status: str, used_sec: int) -> list[dict]:
+        try:
+            hb = self._json("POST", "/heartbeat", json={"policy_version": self.cache.version,
+                                                        "quota_used_sec": used_sec, "status": status})
+        except httpx.HTTPError:
+            return []  # ngoại tuyến / server lỗi: thử lại ở nhịp sau
+        self.clock.sync(datetime.fromisoformat(hb["server_time"]))
+        now = self.clock.now()
+        self.cache.mark_synced(now)
+        try:
+            if hb["policy_version"] != self.cache.version:
+                p = self._json("GET", "/policy")
+                self.cache.accept(p["policy"], p["signature"], now)
+            while batch := self.store.pending_events(BATCH):
+                self._json("POST", "/events", json={"events": batch})
+                self.store.ack_events([e["event_id"] for e in batch])  # chỉ xóa sau 200
+        except httpx.HTTPError:
+            pass  # sự kiện còn trong hàng đợi; server khử trùng theo event_id nên gửi lại không đếm hai lần
+        # lệnh đã được server đánh dấu giao ở heartbeat, nên luôn trả về dù bước sau lỗi
+        return hb["commands"]
