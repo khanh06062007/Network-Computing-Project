@@ -15,10 +15,15 @@ Mỗi lỗi: **viết test tái hiện trước (thấy fail), rồi sửa (th�
 
 | WP | Trạng thái | Ghi chú |
 |---|---|---|
-| WP-A | CHANGES | xem A1–A6 |
-| WP-B | CHANGES | xem B1–B3 |
-| WP-C | CHANGES | xem C1–C7 |
-| WP-D | CHANGES | xem D1–D6 |
+| WP-A | CHANGES (vòng 2) | A1–A6 đạt (commit `6b72e76`). Còn **A7, A8** bên dưới. |
+| WP-B | CHANGES (vòng 2) | B2, B3 đạt; B1 mới một phần. Còn **B4** bên dưới. |
+| WP-C | MERGED (`6b72e76`) | C1–C7 đạt. Ghi chú nhỏ: test C4 chưa thật sự tái hiện race (code đúng) — không bắt buộc sửa. |
+| WP-D | MERGED (`6b72e76`) | D1–D6 đạt. D7 (tray đọc lại token khi 401) chuyển vào WP-G. |
+
+### Vòng 2 — còn lại (viết test tái hiện trước)
+- **A7 (Important)** Bản sửa A4 gây lỗi mới: `Get-DnsClientServerAddress` trả cả DNS do DHCP cấp, nên `restore_dns` ghi chúng thành **static** → laptop sang mạng khác mất DNS. Phải phân biệt static/DHCP: đọc registry `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{GUID}\NameServer` (static; rỗng = DHCP) và `Tcpip6\...` tương ứng, ghép tên adapter qua `Get-NetAdapter | Select Name, InterfaceGuid`; adapter DHCP lưu `[]` → khôi phục `source=dhcp`. Test với adapter DHCP + adapter static.
+- **A8 (Minor)** Đọc output PowerShell bằng UTF-8 (`[Console]::OutputEncoding=[Text.Encoding]::UTF8;` ở đầu lệnh + `encoding="utf-8"`) để tên adapter tiếng Việt không bị hỏng.
+- **B4 (Important)** B1 mới một phần: `C:\Windows\Temp\svchost.exe` vẫn được coi là protected (người dùng thường ghi được vào `C:\Windows\Temp`, `C:\Windows\Tasks`). Sửa cả hai: (1) luật **sha256 xét trước** protected; (2) protected chỉ khi exe nằm trong `%SystemRoot%\System32`, `%SystemRoot%\SysWOW64`, `%SystemRoot%\explorer.exe` hoặc `agent_dir`. Test: `C:\Windows\Temp\svchost.exe` bị chặn bởi luật sha256 và bởi luật tên; `C:\Windows\System32\svchost.exe` thật không bao giờ bị kill kể cả có luật tên.
 
 ### WP-A (DNS)
 - **A1 (Important)** `netconfig`: chỉ đổi DNS IPv4 → máy có DNS IPv6 đi vòng qua bộ lọc. Đặt thêm IPv6 về `::1` (`netsh interface ipv6 set dnsservers ... static ::1 primary`) và lưu/khôi phục cả IPv6. `DnsProxy` phải chạy được với `host="::1"` (agent sẽ chạy 2 proxy: `127.0.0.1` và `::1`).
@@ -55,10 +60,13 @@ Mỗi lỗi: **viết test tái hiện trước (thấy fail), rồi sửa (th�
 
 | WP | Nội dung | Phụ thuộc | Trạng thái |
 |---|---|---|---|
-| WP-G | Ghép nối agent: DNS proxy + app control + ngân sách + IPC + WebSocket + tray watchdog + wipe (mục WP-G trong kế hoạch) | A, B, D MERGED | TODO |
-| WP-E | Dashboard web Jinja2 + HTMX (mục WP-E) | C MERGED | TODO |
+| WP-G | Ghép nối agent: DNS proxy + app control + ngân sách + IPC + WebSocket + tray watchdog + wipe (mục WP-G trong kế hoạch) **+ D7** | interface A/B/D đã chốt → **làm ngay được** (song song với A7/A8/B4) | TODO |
+| WP-E | Dashboard web Jinja2 + HTMX (mục WP-E) | C MERGED → **làm ngay được** | TODO |
 | WP-F | TLS + ghim chứng chỉ, AES-GCM, DPAPI, PRIVACY.md, PROTOCOL.md, ACCEPTANCE.md | E, G MERGED | TODO |
 | WP-H | Đóng gói `OGK.exe` (PyInstaller) + script demo để người dùng test | F MERGED | TODO |
+
+- **D7 (thuộc WP-G, Important)** Agent tạo token IPC mới mỗi lần khởi động nhưng `IpcClient` của tray không đọc lại → tray cũ bị 401 mãi. Tray: gặp 401 thì đọc lại `data/tray/token` và thử lại một lần.
+- **Lưu ý WP-G:** truyền `agent_dir` (thư mục cài agent) vào AppController để `python.exe`/`pythonw.exe` của agent/tray được bảo vệ; agent khử trùng lệnh theo `id` (WS và heartbeat).
 
 ## Cần người điều phối
 
