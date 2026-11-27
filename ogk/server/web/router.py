@@ -616,7 +616,8 @@ def report_page(child_id: int, request: Request, days: int = Query(7, ge=1, le=9
     rep = _build_report(db, child.id, days)
     total_min = sum(d["minutes"] for d in rep["daily"])
     return _render("report.html", request, ws, child=child, days=days, report=rep,
-                   total_min=total_min, chart_max=_chart_max(rep["daily"]))
+                   total_min=total_min, chart_max=_chart_max(rep["daily"]),
+                   week_max=_chart_max(rep["weekly"]))
 
 
 @router.get("/web/children/{child_id}/audit", response_class=HTMLResponse)

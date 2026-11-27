@@ -308,6 +308,8 @@ def test_web_report_svg_audit_pagination_and_delete_data(client, app, frozen_clo
     assert "code.exe" in rep_week.text
     assert "wikipedia.org" in rep_week.text
 
+    assert 'id="weekly-chart"' in rep_week.text and "theo tuần" in rep_week.text
+
     rep_day = client.get(f"/web/children/{cid}/report?days=1")
     assert rep_day.status_code == 200 and "<svg" in rep_day.text
 

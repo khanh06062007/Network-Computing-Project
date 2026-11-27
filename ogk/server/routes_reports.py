@@ -28,6 +28,27 @@ def _build_report(db: Session, child_id: int, days: int) -> dict:
     by_day = {day: sec or 0 for day, sec in usage_rows}
     daily = [{"day": d, "minutes": round(by_day.get(d, 0) / 60)} for d in day_strs]
 
+    # Theo tuần ISO (thứ Hai đầu tuần); báo cáo < 14 ngày chỉ hiện tuần hiện tại
+    monday = lambda d: d - timedelta(days=d.weekday())
+    first_monday = monday(start_day) if days >= 14 else monday(today_vn)
+    week_rows = db.execute(
+        select(DailyUsage.day, func.sum(DailyUsage.used_sec))
+        .where(DailyUsage.child_id == child_id, DailyUsage.day >= first_monday.isoformat(),
+               DailyUsage.day <= today_vn.isoformat())
+        .group_by(DailyUsage.day)
+    )
+    week_sec: dict = {}
+    for day, sec in week_rows:
+        m = monday(datetime.strptime(day, "%Y-%m-%d").date())
+        week_sec[m] = week_sec.get(m, 0) + (sec or 0)
+    weekly = []
+    m = first_monday
+    while m <= today_vn:
+        iso = m.isocalendar()
+        weekly.append({"week": f"{iso[0]}-W{iso[1]:02d}", "start": m.isoformat(),
+                       "minutes": round(week_sec.get(m, 0) / 60)})
+        m += timedelta(days=7)
+
     start_utc = datetime.combine(start_day, time.min, tzinfo=_VN_TZ).astimezone(timezone.utc)
     end_utc = datetime.combine(today_vn + timedelta(days=1), time.min, tzinfo=_VN_TZ).astimezone(timezone.utc)
     win = (Event.child_id == child_id, Event.ts >= start_utc, Event.ts < end_utc)
@@ -62,6 +83,7 @@ def _build_report(db: Session, child_id: int, days: int) -> dict:
 
     return {
         "daily": daily,
+        "weekly": weekly,
         "top_apps": top_apps,
         "top_domains": top_domains,
         "blocked": {"apps": blocked_apps, "domains": blocked_domains},

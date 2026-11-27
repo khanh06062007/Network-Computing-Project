@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from ogk.server import clock
 from ogk.server.db import Base, make_engine
 from ogk.server.main import create_app
-from ogk.server.models import AuditLog, ChildRequest, DailyUsage, Event
+from ogk.server.models import AuditLog, ChildRequest, Command, DailyUsage, EnrollCode, Event, WebSession
 from ogk.server.retention import purge
 from sqlalchemy.orm import sessionmaker
 
@@ -45,6 +45,37 @@ def test_purge_deletes_older_than_90_days(app, client, frozen_clock):
         assert s.query(DailyUsage).count() == 1
         assert s.query(AuditLog).filter_by(action="old_act").count() == 0
         assert s.query(AuditLog).filter_by(action="new_act").count() == 1
+
+
+def test_purge_commands_sessions_enroll_codes(app, client, frozen_clock):
+    csrf = login(client)
+    cid = make_child(client, csrf)
+    dev = enroll_device(client, csrf, cid)
+    now = frozen_clock.value
+    d = dev["device_id"]
+
+    with app.state.sessionmaker() as s:
+        pid = s.query(WebSession).first().parent_id
+        s.query(Command).delete()
+        s.query(EnrollCode).delete()
+        s.query(WebSession).delete()
+        s.add_all([
+            Command(device_id=d, kind="a", created_at=now - timedelta(days=8), delivered_at=now - timedelta(days=8)),   # xóa
+            Command(device_id=d, kind="b", created_at=now - timedelta(days=8), delivered_at=now - timedelta(days=6)),   # giữ
+            Command(device_id=d, kind="c", created_at=now - timedelta(days=91)),                                        # xóa
+            Command(device_id=d, kind="d", created_at=now - timedelta(days=30)),                                        # giữ
+            WebSession(token_hash="x" * 64, parent_id=pid, csrf_token="c", expires_at=now - timedelta(seconds=1)),     # xóa
+            WebSession(token_hash="y" * 64, parent_id=pid, csrf_token="c", expires_at=now + timedelta(hours=1)),       # giữ
+            EnrollCode(code="OLD00000", child_id=cid, expires_at=now - timedelta(days=1, minutes=1)),                  # xóa
+            EnrollCode(code="NEW00000", child_id=cid, expires_at=now - timedelta(hours=2)),                            # giữ
+        ])
+        s.commit()
+
+        counts = purge(s, now)
+        assert (counts["commands"], counts["web_sessions"], counts["enroll_codes"]) == (2, 1, 1)
+        assert sorted(c.kind for c in s.query(Command)) == ["b", "d"]
+        assert [w.token_hash[0] for w in s.query(WebSession)] == ["y"]
+        assert [e.code for e in s.query(EnrollCode)] == ["NEW00000"]
 
 
 def test_startup_purges_and_lifespan_stops_cleanly(settings, frozen_clock, monkeypatch):

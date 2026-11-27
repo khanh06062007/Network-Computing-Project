@@ -128,3 +128,25 @@ def test_delete_child_data_and_wipe_command(app, client):
                        headers={"X-CSRF-Token": csrf}).status_code == 422
     assert client.post(f"/devices/{dev1['device_id']}/commands", json={"kind": "wipe"},
                        headers={"X-CSRF-Token": csrf}).status_code == 201
+
+
+def test_report_weekly_aggregate(app, client, frozen_clock):
+    csrf, cid, dev = _setup(client)  # hôm nay: thứ Tư 2026-11-25 (tuần 2026-W48, thứ Hai 11-23)
+    with app.state.sessionmaker() as s:
+        s.add_all([DailyUsage(child_id=cid, device_id=dev["device_id"], day=d, used_sec=sec) for d, sec in (
+            ("2026-11-10", 600),   # tuần W46 (11-09)
+            ("2026-11-15", 1200),  # Chủ nhật, vẫn W46
+            ("2026-11-16", 1800),  # W47 (11-16)
+            ("2026-11-23", 600),   # W48
+            ("2026-11-25", 1200),  # W48
+        )])
+        s.commit()
+
+    wk = client.get(f"/children/{cid}/report?days=30").json()["weekly"]
+    assert [w["week"] for w in wk] == ["2026-W44", "2026-W45", "2026-W46", "2026-W47", "2026-W48"]
+    assert [w["start"] for w in wk][-3:] == ["2026-11-09", "2026-11-16", "2026-11-23"]
+    assert [w["minutes"] for w in wk] == [0, 0, 30, 30, 30]
+
+    # <= 7 ngày: chỉ tuần hiện tại, cộng cả ngày nằm trong tuần
+    assert client.get(f"/children/{cid}/report?days=3").json()["weekly"] == [
+        {"week": "2026-W48", "start": "2026-11-23", "minutes": 30}]
