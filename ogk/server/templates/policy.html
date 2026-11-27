@@ -226,18 +226,24 @@
       document.getElementById("schedule_" + d).value = s;
     }
   }
-  grid.addEventListener("mousedown", function(e) {
+  // Pointer events: chuột + chạm-kéo trên điện thoại
+  grid.addEventListener("pointerdown", function(e) {
     if (!e.target.classList.contains("sched-cell")) return;
+    e.preventDefault();
     painting = !e.target.classList.contains("on");
     e.target.classList.toggle("on", painting);
     syncSched();
   });
-  grid.addEventListener("mouseover", function(e) {
-    if (painting === null || !e.target.classList.contains("sched-cell")) return;
-    e.target.classList.toggle("on", painting);
+  grid.addEventListener("pointermove", function(e) {
+    if (painting === null) return;
+    // khi chạm, target luôn là ô đầu tiên → tìm ô dưới ngón tay
+    var el = document.elementFromPoint(e.clientX, e.clientY);
+    if (!el || !el.classList.contains("sched-cell")) return;
+    el.classList.toggle("on", painting);
     syncSched();
   });
-  document.addEventListener("mouseup", function() { painting = null; });
+  document.addEventListener("pointerup", function() { painting = null; });
+  document.addEventListener("pointercancel", function() { painting = null; });
   grid.addEventListener("click", function(e) {
     if (!e.target.classList.contains("sched-cell")) return;
     syncSched();

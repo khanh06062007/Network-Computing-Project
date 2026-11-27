@@ -21,7 +21,7 @@ def test_enroll_happy_path(client):
     t = enroll_device(client, csrf, cid)
     assert t["child_id"] == cid and t["expires_in"] == 900
     me = client.get("/devices/me", headers=dev_headers(t)).json()
-    assert me == {"id": t["device_id"], "child_id": cid}
+    assert me == {"id": t["device_id"], "child_id": cid, "child_name": "Bé An", "parent_email": "ba@example.com"}
 
 
 def test_code_normalized(client):

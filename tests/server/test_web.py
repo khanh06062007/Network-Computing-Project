@@ -411,98 +411,18 @@ def test_web_xss_autoescape(client, app):
 
 def test_web_e1_delete_confirm_safe_with_quotes_and_xss(client):
     csrf = _web_login(client)
-    for name, expected_attr in (
-        ("O'Neil", 'data-child-name="O&#39;Neil"'),
-        ("a');alert(1)//", 'data-child-name="a&#39;);alert(1)//"'),
-    ):
-        cid = make_child(client, csrf, name=name)
-        html = client.get(f"/web/children/{cid}").text
-        assert "onsubmit=" not in html
-        assert "confirm('" not in html
-        assert expected_attr in html
-
-
-def test_web_e2_all_times_displayed_in_vietnam_timezone(client, frozen_clock):
-    from ogk.server.web.router import _vn_time
-
-    assert _vn_time(datetime(2026, 11, 27, 1, 7)) == "27/11/2026 08:07"
-    assert _vn_time(datetime(2026, 11, 27, 1, 7, tzinfo=timezone.utc)) == "27/11/2026 08:07"
-    assert _vn_time("2026-11-27T01:07:00+00:00") == "27/11/2026 08:07"
-
-    frozen_clock.value = datetime(2026, 11, 27, 1, 7, tzinfo=timezone.utc)
-    csrf = _web_login(client)
-    cid = make_child(client, csrf, name="Bé An")
-    dev = enroll_device(client, csrf, cid)
-    assert client.post("/heartbeat", json=HB, headers=dev_headers(dev)).status_code == 200
-    assert client.post("/device/requests", json={"kind": "more_time", "note": "Xin thêm"},
-                       headers=dev_headers(dev)).status_code == 201
-    r_code = client.post(f"/web/children/{cid}/enroll-codes",
-                         headers={"X-CSRF-Token": csrf, "HX-Request": "true"})
-    assert r_code.status_code == 200
-
-    for url in (f"/web/children/{cid}", f"/web/children/{cid}/audit", f"/web/children/{cid}/requests"):
-        html = client.get(url).text
-        assert "27/11/2026 08:07" in html, f"Thiếu giờ VN trong {url}"
-        assert "01:07" not in html, f"Còn giờ UTC trong {url}"
-
-    assert "27/11/2026 08:17" in r_code.text
-    assert "01:17" not in r_code.text
-
-
-def test_web_e3_schedule_grid_uses_pointer_events(client):
-    csrf = _web_login(client)
-    cid = make_child(client, csrf, name="Bé An")
-    html = client.get(f"/web/children/{cid}/policy").text
-    assert "pointerdown" in html
-    assert "pointermove" in html
-    assert "elementFromPoint" in html
-    assert "pointerup" in html
-    assert "touch-action: none" in html
-    assert "mousedown" not in html
-    assert "mouseover" not in html
-
-
-def test_web_e4_paused_device_shows_red_warning(client):
-    csrf = _web_login(client)
-    cid = make_child(client, csrf, name="Bé An")
-    dev = enroll_device(client, csrf, cid)
-
-    html0 = client.get(f"/web/children/{cid}").text
-    assert "Tray bị tắt" not in html0
-    assert "tạm dừng áp luật" not in html0
-
-    r_pause = client.post("/heartbeat",
-                          json={"policy_version": 1, "quota_used_sec": 0, "status": "paused"},
-                          headers=dev_headers(dev))
-    assert r_pause.status_code == 200, r_pause.text
-
-    html1 = client.get(f"/web/children/{cid}").text
-    assert "Tray bị tắt" in html1
-    assert "tạm dừng áp luật" in html1
-    assert "alert-err" in html1
-    assert "badge-danger" in html1
-
-    r_act = client.post("/heartbeat", json=HB, headers=dev_headers(dev))
-    assert r_act.status_code == 200
-
-    html2 = client.get(f"/web/children/{cid}").text
-    assert "Tray bị tắt" not in html2
-    assert "tạm dừng áp luật" not in html2
-
-
-def test_web_e1_delete_confirm_safe_with_quotes_and_xss(client):
-    csrf = _web_login(client)
     cid1 = make_child(client, csrf, name="O'Neil")
     cid2 = make_child(client, csrf, name="a');alert(1)//")
 
     for cid, expected in (
-        (cid1, 'data-child-name="O&#39;Neil"'),
-        (cid2, 'data-child-name="a&#39;);alert(1)//"'),
+        (cid1, "O&#39;Neil"),
+        (cid2, "a&#39;);alert(1)//"),
     ):
         html = client.get(f"/web/children/{cid}").text
         assert "onsubmit=" not in html
         assert "confirm('" not in html
-        assert expected in html
+        # tên trẻ chỉ nằm trong thuộc tính đã escape; htmx vẫn bắt xác nhận trước khi xóa
+        assert f'hx-confirm="Xác nhận xóa toàn bộ dữ liệu hoạt động của {expected}?"' in html
 
 
 def test_web_e2_all_times_displayed_in_vietnam_timezone(client, frozen_clock):

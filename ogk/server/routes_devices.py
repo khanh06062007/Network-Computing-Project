@@ -37,7 +37,7 @@ class RefreshIn(BaseModel):
 class HeartbeatIn(BaseModel):
     policy_version: int = Field(ge=0)
     quota_used_sec: int = Field(ge=0, le=86400)
-    status: Literal["active", "idle", "locked"]
+    status: Literal["active", "idle", "locked", "paused"]
 
 
 class CommandIn(BaseModel):
@@ -112,7 +112,8 @@ def refresh_token(body: RefreshIn, request: Request, db: Session = Depends(get_d
 
 @router.get("/devices/me")
 def device_me(device: Device = Depends(current_device)):
-    return {"id": device.id, "child_id": device.child_id}
+    return {"id": device.id, "child_id": device.child_id, "child_name": device.child.name,
+            "parent_email": device.child.parent.email}
 
 
 @router.delete("/devices/{device_id}", status_code=204)
@@ -131,6 +132,7 @@ def heartbeat(body: HeartbeatIn, device: Device = Depends(current_device), db: S
     pending = list(db.scalars(select(Command).where(Command.device_id == device.id, Command.delivered_at.is_(None))
                               .order_by(Command.id)))
     device.policy_version, device.quota_used_sec = body.policy_version, body.quota_used_sec
+    device.last_status = body.status
     day = now.astimezone(_VN_TZ).date().isoformat()
     db.execute(
         sqlite_insert(DailyUsage)

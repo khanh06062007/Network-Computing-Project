@@ -1,6 +1,6 @@
 """Giao diện web quản lý phụ huynh & chế độ xem trẻ (Jinja2 + HTMX)."""
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -75,6 +75,10 @@ DAY_NAMES = ["Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "
 def _vn_time(dt) -> str:
     if dt is None:
         return "—"
+    if isinstance(dt, str):
+        dt = datetime.fromisoformat(dt)
+    if dt.tzinfo is None:  # SQLite trả naive = UTC
+        dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(_VN_TZ).strftime("%d/%m/%Y %H:%M")
 
 
@@ -146,6 +150,8 @@ def _require_parent_page(request: Request, db: Session) -> tuple[WebSession, Par
     ws = _optional_session(request, db)
     if ws is None:
         return RedirectResponse("/web/login", status_code=303)
+    if ws.role == "child-view":
+        return RedirectResponse(f"/web/child/{ws.child_id}", status_code=303)
     parent = current_parent(request, db)
     return ws, parent
 
@@ -370,9 +376,6 @@ def child_detail_page(child_id: int, request: Request, code: str = "", access_ok
     ws, parent = auth
     child = get_owned_child(db, parent, child_id)
     devices = list(db.scalars(select(Device).where(Device.child_id == child.id).order_by(Device.id)))
-    pending_count = db.scalar(
-        select(ChildRequest).where(ChildRequest.child_id == child.id, ChildRequest.status == "pending")
-    )
     pending_num = len(list(db.scalars(
         select(ChildRequest.id).where(ChildRequest.child_id == child.id, ChildRequest.status == "pending")
     )))

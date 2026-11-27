@@ -75,6 +75,7 @@ class Device(Base):
     last_seen: Mapped[datetime | None] = mapped_column(UTCDateTime)
     policy_version: Mapped[int] = mapped_column(default=0)
     quota_used_sec: Mapped[int] = mapped_column(default=0)
+    last_status: Mapped[str] = mapped_column(String(10), default="active")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
     child: Mapped[Child] = relationship(back_populates="devices")
 

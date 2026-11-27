@@ -46,6 +46,15 @@
   </div>
 </div>
 
+{% set paused = devices | rejectattr("revoked_at") | selectattr("last_status", "equalto", "paused") | list %}
+{% if paused %}
+  <div class="alert alert-err">
+    <span class="badge badge-danger">Cảnh báo</span>
+    Tray bị tắt — đang tạm dừng áp luật trên thiết bị
+    {% for d in paused %}#{{ d.id }}{% if not loop.last %}, {% endif %}{% endfor %}.
+  </div>
+{% endif %}
+
 <div class="card">
   <div class="row-actions" style="justify-content:space-between;margin-bottom:10px;">
     <h2 style="margin:0;">Thiết bị của trẻ</h2>
@@ -72,8 +81,8 @@
 <div class="card" style="border-color:#fecaca;">
   <h2 style="color:var(--danger);">Vùng dữ liệu riêng tư</h2>
   <p class="muted">Xóa toàn bộ lịch sử hoạt động, yêu cầu và thời lượng đã lưu của {{ child.name }}, đồng thời gửi lệnh xóa bộ nhớ đệm trên các thiết bị.</p>
-  <form method="post" action="/web/children/{{ child.id }}/delete-data"
-        onsubmit="return confirm('Xác nhận xóa toàn bộ dữ liệu hoạt động của {{ child.name }}?');">
+  <form hx-post="/web/children/{{ child.id }}/delete-data"
+        hx-confirm="Xác nhận xóa toàn bộ dữ liệu hoạt động của {{ child.name }}?">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button type="submit" class="btn btn-danger">Xóa toàn bộ dữ liệu của con tôi</button>
   </form>
