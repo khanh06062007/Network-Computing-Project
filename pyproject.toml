@@ -28,7 +28,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "httpx"]
+dev = ["pytest", "httpx", "pyinstaller"]
 
 [tool.setuptools.packages.find]
 include = ["ogk*"]
