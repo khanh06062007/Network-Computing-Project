@@ -282,8 +282,12 @@ class TrayController:
         mono: Callable[[], float] = time.monotonic,
         poll_interval: float = 1.0,
         heartbeat_interval: float = 5.0,
+        on_rejected: Callable[[], None] | None = None,
     ) -> None:
         self._client = client
+        self._on_rejected = on_rejected
+        self._rejects = 0
+        self.rejected = False  # agent từ chối heartbeat 3 lần liền: đây không phải tray của agent
         self._on_status = on_status
         self._on_toast = on_toast
         self._on_grace = on_grace
@@ -301,7 +305,13 @@ class TrayController:
 
     def send_heartbeat(self) -> dict:
         idle = self._idle_fn() if self._idle_fn is not None else None
-        return self._client.post_heartbeat(idle)
+        resp = self._client.post_heartbeat(idle)
+        self._rejects = self._rejects + 1 if resp.get("ok") is False else 0
+        if self._rejects >= 3 and not self.rejected:
+            self.rejected = True
+            if self._on_rejected is not None:
+                self._on_rejected()
+        return resp
 
     def _should_open_block(self, notice: dict) -> bool:
         subj_key = str(notice.get("subject") or "").strip().lower()
@@ -354,7 +364,7 @@ class TrayController:
         """Vòng lặp nền gửi heartbeat và lấy thông báo từ agent."""
         ticks_per_hb = max(1, round(self.heartbeat_interval / max(0.1, self.poll_interval)))
         step = 0
-        while not stop.is_set():
+        while not stop.is_set() and not self.rejected:
             try:
                 if step % ticks_per_hb == 0:
                     self.send_heartbeat()

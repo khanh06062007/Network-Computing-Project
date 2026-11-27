@@ -22,7 +22,7 @@ def _launch_tray() -> subprocess.Popen | None:
     pythonw = py_dir / "pythonw.exe"
     exe = str(pythonw if pythonw.exists() else sys.executable)
     try:
-        return subprocess.Popen([exe, "-m", "ogk.tray"], shell=False)
+        return subprocess.Popen([exe, "-m", "ogk.tray", "--from-agent"], shell=False)
     except Exception as exc:
         log.warning("Không khởi chạy được tray UI: %s", exc)
         return None

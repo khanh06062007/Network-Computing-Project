@@ -104,6 +104,11 @@ def lock_workstation() -> None:
         token.Close()
 
 
+def tray_cmdline(pythonw: str) -> str:
+    """Dòng lệnh agent dùng để chạy tray; --from-agent bỏ qua kiểm tra mutex (trẻ có thể tự giữ mutex)."""
+    return f'"{pythonw}" -m ogk.tray --from-agent'
+
+
 def launch_in_user_session(cmdline: str) -> int | None:
     """Khởi chạy tiến trình trong phiên người dùng đang hoạt động (hỗ trợ từ session 0). Trả PID hoặc None."""
     try:

@@ -2,6 +2,7 @@
 import ctypes
 import logging
 import os
+import sys
 import threading
 from ctypes import wintypes
 
@@ -58,9 +59,15 @@ def build_tray_icon(size: int = 64) -> Image.Image:
     return img
 
 
-def main() -> None:
+def should_run(argv: list[str], mutex_existed: bool) -> bool:
+    """Tray agent khởi chạy (--from-agent) luôn chạy; chạy tay thì chỉ một phiên."""
+    return "--from-agent" in argv or not mutex_existed
+
+
+def main(argv: list[str] | None = None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
     mutex = acquire_single_instance()  # giữ handle suốt đời tiến trình
-    if mutex is None:
+    if not should_run(argv, mutex is None):
         return  # đã có tray đang chạy: thoát lặng lẽ, mã 0
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = AgentSettings()
@@ -95,6 +102,7 @@ def main() -> None:
         is_block_open=windows.is_block_open,
         poll_interval=1.0,
         heartbeat_interval=5.0,
+        on_rejected=lambda: icon.stop() if icon is not None else None,  # không phải tray của agent
     )
 
     menu = pystray.Menu(

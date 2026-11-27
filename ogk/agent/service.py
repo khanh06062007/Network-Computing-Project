@@ -72,7 +72,7 @@ class OGKAgentService(win32serviceutil.ServiceFramework):
         pythonw = _tray_pythonw()
         agent = build_agent(
             settings,
-            watchdog_launch=lambda: winsys.launch_in_user_session(f'"{pythonw}" -m ogk.tray'),
+            watchdog_launch=lambda: winsys.launch_in_user_session(winsys.tray_cmdline(pythonw)),
         )
         token = ensure_tray_token(settings.data)
         ipc_srv = IpcServer(agent.ipc, token)
