@@ -20,6 +20,10 @@ dependencies = [
     "httpx",
     "psutil",
     "tzdata",
+    "dnslib",
+    "pystray",
+    "pillow",
+    "websockets",
     "pywin32; sys_platform == 'win32'",
 ]
 

@@ -66,3 +66,26 @@ def test_default_policy_values():
     assert d.category_actions["social"] == "block"
     assert d.category_budgets_min["games"] == 45
     assert d.safesearch is True
+
+
+def test_safe_subject():
+    from ogk.common.policy import safe_subject
+    assert safe_subject("notepad.exe") == "notepad.exe"
+    assert safe_subject("game (1).exe") == "game _1_.exe"
+    assert safe_subject("Trò chơi.exe") == "Tr_ ch_i.exe"
+    assert safe_subject("") == "unknown"
+    assert len(safe_subject("a" * 400)) == 253
+
+
+def test_app_rule_category_and_school_domains():
+    from ogk.common.policy import PROTECTED_PROCESSES, ALWAYS_ALLOWED_DOMAINS, AppRule
+    assert AppRule(name="Game.exe", action="block", category="games").category == "games"
+    assert default_policy_body().school_domains == []
+    assert "explorer.exe" in PROTECTED_PROCESSES and "tongdai111.vn" in ALWAYS_ALLOWED_DOMAINS
+
+
+def test_store_sanitizes_subject(tmp_path):
+    from ogk.agent.store import LocalStore
+    s = LocalStore(tmp_path / "a.db")
+    s.add_event("app_start", "game (1).exe", datetime(2026, 11, 27, tzinfo=timezone.utc))
+    assert s.pending_events()[0]["subject"] == "game _1_.exe"

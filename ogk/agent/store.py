@@ -5,6 +5,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ogk.common.policy import safe_subject
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS usage (day TEXT PRIMARY KEY, used_sec REAL NOT NULL, bonus_sec INTEGER NOT NULL);
@@ -50,7 +52,7 @@ class LocalStore:
                   policy_id: int | None = None) -> str:
         eid = str(uuid.uuid4())
         self._q("INSERT INTO events VALUES(?, ?, ?, ?, ?, ?)",
-                (eid, ts.astimezone(timezone.utc).isoformat(), type, subject, duration_sec, policy_id))
+                (eid, ts.astimezone(timezone.utc).isoformat(), type, safe_subject(subject), duration_sec, policy_id))
         return eid
 
     def pending_events(self, limit: int = 500) -> list[dict]:

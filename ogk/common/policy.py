@@ -2,6 +2,7 @@
 import base64
 import binascii
 import json
+import re
 from datetime import datetime
 from typing import Literal
 
@@ -15,6 +16,30 @@ EVENT_TYPES = frozenset({
     "app_start", "app_stop", "domain_query", "blocked_app", "blocked_domain",
     "quota_warning", "locked", "unlock_request", "override_granted", "clock_tamper",
 })
+# NT6: luôn được phép, không phụ thuộc chính sách (cộng thêm PolicyBody.school_domains)
+ALWAYS_ALLOWED_DOMAINS = frozenset({
+    "tongdai111.vn",      # Tổng đài quốc gia bảo vệ trẻ em 111
+    "moet.gov.vn",        # Bộ Giáo dục và Đào tạo
+    "chinhphu.vn",
+    "dichvucong.gov.vn",
+    "microsoft.com", "windowsupdate.com", "msftconnecttest.com",  # cập nhật/kiểm tra mạng của Windows
+})
+# Không bao giờ bị kill (hệ thống, trợ năng, chính agent)
+PROTECTED_PROCESSES = frozenset({
+    "explorer.exe", "csrss.exe", "winlogon.exe", "logonui.exe", "lsass.exe", "services.exe", "svchost.exe",
+    "dwm.exe", "smss.exe", "wininit.exe", "taskmgr.exe", "sihost.exe", "ctfmon.exe", "fontdrvhost.exe",
+    "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "lockapp.exe",
+    "narrator.exe", "magnify.exe", "osk.exe", "python.exe", "pythonw.exe", "ogk.exe",
+})
+_SUBJECT_BAD = re.compile(r"[^A-Za-z0-9._ -]")
+
+
+def safe_subject(s: str) -> str:
+    """Đưa tên ứng dụng/miền về dạng server chấp nhận (^[A-Za-z0-9._ -]+$, ≤ 253 ký tự)."""
+    s = _SUBJECT_BAD.sub("_", s.strip())[:253]
+    return s or "unknown"
+
+
 Category = Literal["education", "entertainment", "social", "games", "inappropriate", "uncategorized"]
 
 
@@ -22,6 +47,7 @@ class AppRule(BaseModel):
     name: str = Field(min_length=1, max_length=260)
     sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     action: Literal["allow", "block"]
+    category: Category | None = None
 
     @field_validator("name")
     @classmethod
@@ -52,6 +78,7 @@ class PolicyBody(BaseModel):
     category_budgets_min: dict[Category, int] = {}
     safesearch: bool = True
     offline_grace_days: int = Field(default=7, ge=1, le=30)
+    school_domains: list[str] = Field(default=[], max_length=20)  # NT6: cổng thông tin trường của trẻ
 
     @field_validator("schedule")
     @classmethod
