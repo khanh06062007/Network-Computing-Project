@@ -74,7 +74,7 @@ def test_revoke_blocks_immediately(client):
     assert client.delete(f"/devices/{t['device_id']}", headers={"X-CSRF-Token": csrf}).status_code == 204
     assert client.get("/devices/me", headers=dev_headers(t)).status_code == 401
     r = client.post("/token/refresh", json={"device_id": t["device_id"], "refresh_token": t["refresh_token"]})
-    assert r.status_code == 401
+    assert r.status_code == 403  # gỡ thật → 403 (khác token sai → 401)
 
 
 def test_revoke_idor(client):

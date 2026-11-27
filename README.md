@@ -45,7 +45,7 @@ Mở <http://localhost:8000/docs> để thử API bằng Swagger.
 
 Thử nhanh không cần service: `.venv\Scripts\python -m ogk.agent run` (đặt `OGK_AGENT_DATA` sang thư mục khác để không đụng `%ProgramData%`).
 
-**Tài khoản của trẻ phải là Standard User**, không thuộc nhóm Administrators. Thư mục `%ProgramData%\OGK` chỉ cho SYSTEM và Administrators ghi.
+**Tài khoản của trẻ phải là Standard User**, không thuộc nhóm Administrators. Thư mục `%ProgramData%\OGK` (chứa token thiết bị) chỉ SYSTEM và Administrators truy cập được. Service chạy bằng `python.exe` gốc nên nên cài Python 3.11 "for all users" (vào `Program Files`) và đặt dự án ở thư mục trẻ không ghi được.
 
 ## Biến môi trường
 

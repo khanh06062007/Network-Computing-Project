@@ -98,6 +98,9 @@ def refresh_token(body: RefreshIn, request: Request, db: Session = Depends(get_d
                                               Device.refresh_hash == sha256_hex(body.refresh_token))
                          .values(refresh_hash=sha256_hex(refresh)))
     if rotated.rowcount != 1:
+        gone = db.get(Device, body.device_id)
+        if gone is not None and gone.revoked_at is not None:
+            raise HTTPException(403, "Thiết bị đã bị phụ huynh gỡ")
         raise HTTPException(401, "Refresh token không hợp lệ")
     db.commit()
     device = db.get(Device, body.device_id)

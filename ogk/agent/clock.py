@@ -14,8 +14,8 @@ def _utcnow() -> datetime:
 
 
 class TrustedClock:
-    # ponytail: chỉnh giờ tiến lên lúc máy tắt rồi khởi động khi offline sẽ không phát hiện được
-    # cho tới lần đồng bộ server kế tiếp (server_time sửa lại).
+    # ponytail: chỉnh giờ tiến lúc tắt máy rồi bật khi mất mạng → được quota ngày mới tới lần đồng bộ
+    # đầu tiên; khi đó sync() ghi clock_tamper và ngày quay về đúng (bộ đếm cũ được nạp lại).
     def __init__(self, store: LocalStore, mono=time.monotonic, wall=_utcnow):
         self.store, self._mono, self._wall = store, mono, wall
         w = wall()
@@ -45,6 +45,9 @@ class TrustedClock:
         return None
 
     def sync(self, server_time: datetime) -> None:
+        ahead = (self.now() - server_time).total_seconds()
+        if ahead > TAMPER_SEC:  # giờ tin cậy chạy trước server: đồng hồ bị chỉnh tiến khi tắt máy
+            self._pending = ahead
         self._anchor, self._anchor_mono = server_time, self._mono()
         self._reported = (self._wall() - server_time).total_seconds()
         self._saved_at = -_SAVE_EVERY

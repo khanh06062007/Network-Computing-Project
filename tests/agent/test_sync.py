@@ -140,3 +140,22 @@ def test_revoked_raises(agent):
     agent.parent_call("DELETE", f"/devices/{agent.enrolled['device_id']}")
     with pytest.raises(DeviceRevoked):
         agent.syncer.sync_once("active", 0)
+
+
+def test_stolen_refresh_does_not_stop_agent(agent):
+    """Trẻ chép refresh token và xoay nó trước: agent không được dừng (fail-open), chỉ coi như mất kết nối."""
+    agent.parent.post("/token/refresh", json={"device_id": int(agent.store.get("device_id")),
+                                              "refresh_token": agent.store.get("refresh_token")})
+    agent.store.set("access_token", "het-han")
+    assert agent.syncer.sync_once("active", 0) == []
+
+
+def test_commands_kept_when_policy_step_crashes(agent, monkeypatch):
+    agent.parent_call("PUT", f"/children/{agent.child_id}/policy", json=default_policy_body().model_dump())
+    agent.parent_call("POST", f"/devices/{agent.enrolled['device_id']}/commands", json={"kind": "lock"})
+
+    def boom(*a, **k):
+        raise ValueError("chính sách hỏng")
+
+    monkeypatch.setattr(agent.cache, "accept", boom)
+    assert [c["kind"] for c in agent.syncer.sync_once("active", 0)] == ["lock"]

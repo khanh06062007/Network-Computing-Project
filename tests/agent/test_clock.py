@@ -81,3 +81,15 @@ def test_local_timezone(env):
     from zoneinfo import ZoneInfo
     _, _, c = env
     assert c.local(ZoneInfo("Asia/Ho_Chi_Minh")).hour == 8
+
+
+def test_forward_jump_while_off_detected_at_first_sync(tmp_path):
+    f, store = Fake(), LocalStore(tmp_path / "a.db")
+    TrustedClock(store, mono=f.mono, wall=f.wall).now()  # last_trusted = T0
+    g = Fake()
+    g.m, g.w = 5.0, T0 + timedelta(days=1)  # trẻ chỉnh giờ tiến 1 ngày lúc tắt máy, bật lại khi mất mạng
+    c = TrustedClock(store, mono=g.mono, wall=g.wall)
+    assert c.check() is None  # chưa có server thì chưa biết
+    c.sync(T0 + timedelta(hours=1))  # có mạng: giờ thật chỉ T0 + 1h
+    assert c.check() == pytest.approx(23 * 3600, abs=10)
+    assert c.check() is None

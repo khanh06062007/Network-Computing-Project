@@ -120,3 +120,20 @@ def test_usage_persisted(tmp_path):
     d = lim2.step(FRI + timedelta(seconds=31), 0, True, p)
     assert lim2.used_sec == 30
     assert d.remaining_sec == (90 + 5) * 60 - 30
+
+
+def test_parent_lock_survives_restart(tmp_path):
+    store = LocalStore(tmp_path / "a.db")
+    p = make_policy(schedule=ALL_DAY)
+    lim = Limiter(store)
+    lim.force_lock()
+    run(lim, p, FRI, 1)
+    assert Limiter(store).step(FRI + timedelta(seconds=5), 1, True, p).reason == "parent"
+
+
+def test_policy_blocking_current_slot_locks_without_grace(tmp_path):
+    lim = Limiter(LocalStore(tmp_path / "a.db"))
+    run(lim, make_policy(schedule=ALL_DAY), FRI, 5)
+    blocked = make_policy(schedule=["0" * 48] * 7)  # phụ huynh chặn khung giờ hiện tại
+    d = lim.step(FRI + timedelta(seconds=6), 1, True, blocked)
+    assert d.state == "locked" and d.reason == "schedule" and d.became_locked

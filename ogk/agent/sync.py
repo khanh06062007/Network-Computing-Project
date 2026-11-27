@@ -1,6 +1,8 @@
 """Đồng bộ với server: heartbeat, tải chính sách đã ký, gửi lô sự kiện; tự refresh token, chịu mất mạng."""
 from datetime import datetime
 
+import logging
+
 import httpx
 
 from ogk.agent.clock import TrustedClock
@@ -8,10 +10,11 @@ from ogk.agent.policy_cache import PolicyCache
 from ogk.agent.store import LocalStore
 
 BATCH = 500
+log = logging.getLogger("ogk.agent")
 
 
 class DeviceRevoked(Exception):
-    """Refresh token bị từ chối: phụ huynh đã gỡ thiết bị (hoặc token bị thu hồi)."""
+    """Server báo thiết bị đã bị phụ huynh gỡ (403 khi refresh)."""
 
 
 class ServerClient:
@@ -38,8 +41,9 @@ class ServerClient:
             return r
         r = self.http.post("/token/refresh", json={"device_id": int(self.store.get("device_id")),
                                                     "refresh_token": self.store.get("refresh_token")})
-        if r.status_code == 401:
+        if r.status_code == 403:
             raise DeviceRevoked()
+        # 401 ở đây (token bị xoay mất): raise_for_status → HTTPError → Syncer coi như ngoại tuyến
         self._save(r.raise_for_status().json())
         return self._send(method, path, **kw)
 
@@ -67,7 +71,9 @@ class Syncer:
             while batch := self.store.pending_events(BATCH):
                 self._json("POST", "/events", json={"events": batch})
                 self.store.ack_events([e["event_id"] for e in batch])  # chỉ xóa sau 200
-        except httpx.HTTPError:
-            pass  # sự kiện còn trong hàng đợi; server khử trùng theo event_id nên gửi lại không đếm hai lần
+        except DeviceRevoked:
+            raise
+        except Exception:
+            log.exception("Đồng bộ sau heartbeat lỗi")  # sự kiện còn trong hàng đợi; server khử trùng theo event_id nên gửi lại không đếm hai lần
         # lệnh đã được server đánh dấu giao ở heartbeat, nên luôn trả về dù bước sau lỗi
         return hb["commands"]

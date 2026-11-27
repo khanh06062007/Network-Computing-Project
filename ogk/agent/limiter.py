@@ -7,6 +7,7 @@ from ogk.common.policy import Policy, is_allowed_slot
 
 WARN_SEC = (600, 300, 60)
 GRACE_SEC = 60
+NATURAL_RUNOUT_SEC = 5
 
 
 @dataclass
@@ -27,7 +28,7 @@ class Limiter:
         self._state: str | None = None  # None = chưa chạy bước nào trong phiên này
         self._grace = 0.0
         self._prev_remaining: float | None = None
-        self._parent = False
+        self._parent = store.get("parent_lock") == "1"
 
     @property
     def used_sec(self) -> int:
@@ -40,9 +41,11 @@ class Limiter:
 
     def force_lock(self) -> None:
         self._parent = True
+        self._store.set("parent_lock", "1")
 
     def force_unlock(self) -> None:
         self._parent = False
+        self._store.delete("parent_lock")
 
     def _remaining(self, now: datetime, policy: Policy) -> tuple[float, str | None]:
         wd, minute = now.weekday(), now.hour * 60 + now.minute
@@ -78,8 +81,10 @@ class Limiter:
             state, reason = "ok", None
         elif prev in (None, "locked"):  # bước đầu đã hết giờ → khóa ngay, không ân hạn
             state = "locked"
-        elif prev == "ok":
+        elif prev == "ok" and (self._prev_remaining or 0) <= NATURAL_RUNOUT_SEC:
             state, self._grace = "grace", 0.0
+        elif prev == "ok":
+            state = "locked"
         else:
             self._grace += elapsed
             state = "locked" if self._grace >= GRACE_SEC else "grace"

@@ -23,9 +23,9 @@ if ($Uninstall) {
     return
 }
 
-# 1. Thư mục dữ liệu: chỉ SYSTEM và Administrators được ghi, Users chỉ đọc (F5 — Đặc quyền cục bộ)
+# 1. Thư mục dữ liệu: chỉ SYSTEM và Administrators được ghi, Users không có quyền — kho chứa token thiết bị (F5 — Đặc quyền cục bộ)
 New-Item -ItemType Directory -Force $data | Out-Null
-& icacls $data /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX" | Out-Null
+& icacls $data /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
 
 # 2. Đăng ký service (host là python.exe của venv), tự khởi động cùng Windows
 & $py $svc --startup auto install

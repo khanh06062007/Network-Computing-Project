@@ -20,6 +20,7 @@ log = logging.getLogger("ogk.agent")
 
 IDLE_LIMIT_SEC = 300
 RELOCK_EVERY_SEC = 3
+MAX_TICK_SEC = 5
 SYNC_EVERY_SEC = 60
 
 
@@ -50,6 +51,8 @@ class Agent:
     def tick(self) -> Decision:
         m = self._mono()
         elapsed, self._last = m - self._last, m
+        if elapsed > MAX_TICK_SEC:  # máy ngủ/ngủ đông: GetTickCount64 vẫn chạy, không tính là thời gian dùng
+            elapsed = 0.0
         drift = self.clock.check()
         if drift is not None:
             self._event("clock_tamper", "system_clock", duration=int(abs(drift)))

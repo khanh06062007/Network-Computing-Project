@@ -125,3 +125,12 @@ def test_quota_3min_end_to_end(app, client, tmp_path):
     with app.state.sessionmaker() as db:
         types = {e.type for e in db.scalars(select(Event).where(Event.child_id == cid))}
     assert {"quota_warning", "locked"} <= types
+
+
+def test_sleep_not_counted(tmp_path):
+    env = Env(tmp_path)
+    env.run(10)
+    env.m += 10 * 3600  # gập máy 10 giờ: monotonic (GetTickCount64) vẫn chạy
+    env.w += timedelta(hours=10)
+    env.agent.tick()
+    assert env.agent.limiter.used_sec <= 11

@@ -3,6 +3,15 @@
 Cài/gỡ: xem scripts/install_agent.ps1. SCM khởi động `python.exe service.py` không tham số →
 nhánh StartServiceCtrlDispatcher ở cuối file.
 """
+if __name__ == "__main__":  # SCM chạy python.exe gốc: tự thêm venv + gốc dự án vào sys.path
+    import site as _site
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    _root = _Path(__file__).resolve().parents[2]
+    _site.addsitedir(str(_root / ".venv" / "Lib" / "site-packages"))
+    _sys.path.insert(0, str(_root))
+
 import logging
 import logging.handlers
 import sys
@@ -21,7 +30,7 @@ class OGKAgentService(win32serviceutil.ServiceFramework):
     _svc_display_name_ = "OGK - Ho tro su dung may tinh"
     _svc_description_ = ("Đếm thời gian sử dụng và áp luật phụ huynh đặt. Minh bạch với trẻ: "
                          "biểu tượng khay luôn hiển thị khi agent chạy.")
-    _exe_name_ = sys.executable
+    _exe_name_ = sys._base_executable
     _exe_args_ = f'"{__file__}"'
 
     def __init__(self, args):
