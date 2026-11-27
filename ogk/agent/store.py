@@ -1,0 +1,69 @@
+"""Kho cục bộ của agent: bản sao chính sách, token, bộ đếm theo ngày, hàng đợi sự kiện."""
+import sqlite3
+import threading
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS usage (day TEXT PRIMARY KEY, used_sec REAL NOT NULL, bonus_sec INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS events (
+    event_id TEXT PRIMARY KEY, ts TEXT NOT NULL, type TEXT NOT NULL, subject TEXT NOT NULL,
+    duration_sec INTEGER NOT NULL, policy_id INTEGER
+);
+"""
+
+
+class LocalStore:
+    def __init__(self, path: Path):
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self._db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self._lock = threading.Lock()  # vòng tick và luồng sync dùng chung kết nối
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.executescript(_SCHEMA)
+
+    def _q(self, sql: str, args=()) -> list[tuple]:
+        with self._lock:
+            return self._db.execute(sql, args).fetchall()
+
+    def get(self, key: str) -> str | None:
+        rows = self._q("SELECT value FROM kv WHERE key=?", (key,))
+        return rows[0][0] if rows else None
+
+    def set(self, key: str, value: str) -> None:
+        self._q("INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, value))
+
+    def delete(self, key: str) -> None:
+        self._q("DELETE FROM kv WHERE key=?", (key,))
+
+    def load_usage(self, day: str) -> tuple[float, int]:
+        rows = self._q("SELECT used_sec, bonus_sec FROM usage WHERE day=?", (day,))
+        return (float(rows[0][0]), int(rows[0][1])) if rows else (0.0, 0)
+
+    def save_usage(self, day: str, used_sec: float, bonus_sec: int) -> None:
+        self._q("INSERT INTO usage VALUES(?, ?, ?) ON CONFLICT(day) DO UPDATE "
+                "SET used_sec=excluded.used_sec, bonus_sec=excluded.bonus_sec", (day, used_sec, bonus_sec))
+
+    def add_event(self, type: str, subject: str, ts: datetime, duration_sec: int = 0,
+                  policy_id: int | None = None) -> str:
+        eid = str(uuid.uuid4())
+        self._q("INSERT INTO events VALUES(?, ?, ?, ?, ?, ?)",
+                (eid, ts.astimezone(timezone.utc).isoformat(), type, subject, duration_sec, policy_id))
+        return eid
+
+    def pending_events(self, limit: int = 500) -> list[dict]:
+        rows = self._q("SELECT event_id, ts, type, subject, duration_sec, policy_id FROM events "
+                       "ORDER BY ts LIMIT ?", (limit,))
+        keys = ("event_id", "ts", "type", "subject", "duration_sec", "policy_id")
+        return [dict(zip(keys, r)) for r in rows]
+
+    def ack_events(self, ids: list[str]) -> None:
+        if ids:
+            self._q(f"DELETE FROM events WHERE event_id IN ({','.join('?' * len(ids))})", ids)
+
+    def wipe(self) -> None:
+        """Xóa dữ liệu sử dụng của trẻ (giữ token ghép đôi)."""
+        self._q("DELETE FROM usage")
+        self._q("DELETE FROM events")

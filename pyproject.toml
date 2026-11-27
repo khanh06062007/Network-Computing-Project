@@ -17,6 +17,10 @@ dependencies = [
     "cryptography",
     "jinja2",
     "python-multipart",
+    "httpx",
+    "psutil",
+    "tzdata",
+    "pywin32; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
