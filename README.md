@@ -43,7 +43,7 @@ Mở <http://localhost:8000/docs> để thử API bằng Swagger.
 4. Kiểm tra: `sc query OGKAgent` báo RUNNING; `.venv\Scripts\python -m ogk.agent status`; log ở `%ProgramData%\OGK\agent.log`.
 5. Gỡ: `scripts\install_agent.ps1 -Uninstall` (thêm `-Purge` để xóa luôn dữ liệu).
 
-Thử nhanh không cần service: `.venv\Scripts\python -m ogk.agent run` (đặt `OGK_AGENT_DATA` sang thư mục khác để không đụng `%ProgramData%`).
+Thử nhanh không cần service: `scripts\demo_setup.py` tạo sẵn phụ huynh + trẻ + quota + mã ghép, rồi `.venv\Scripts\python -m ogk.agent run --no-lock` (chỉ in "KHÓA MÁY" thay vì khóa thật; đặt `OGK_AGENT_DATA` sang thư mục khác để không đụng `%ProgramData%`).
 
 **Tài khoản của trẻ phải là Standard User**, không thuộc nhóm Administrators. Thư mục `%ProgramData%\OGK` (chứa token thiết bị) chỉ SYSTEM và Administrators truy cập được. Service chạy bằng `python.exe` gốc nên nên cài Python 3.11 "for all users" (vào `Program Files`) và đặt dự án ở thư mục trẻ không ghi được.
 

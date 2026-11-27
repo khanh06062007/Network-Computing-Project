@@ -19,7 +19,8 @@ def main(argv=None) -> int:
     e.add_argument("--code", required=True)
     e.add_argument("--server")
     e.add_argument("--pubkey", help="khóa công khai ký chính sách (policy_signing.pub.pem)")
-    sub.add_parser("run", help="chạy agent ở chế độ console")
+    r = sub.add_parser("run", help="chạy agent ở chế độ console")
+    r.add_argument("--no-lock", action="store_true", help="thử nghiệm: chỉ in thông báo, không khóa màn hình thật")
     sub.add_parser("status", help="xem trạng thái")
     a = ap.parse_args(argv)
 
@@ -50,7 +51,8 @@ def main(argv=None) -> int:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     settings = AgentSettings(server_url=store.get("server_url") or settings.server_url)
-    agent, stop = build_agent(settings), threading.Event()
+    fake_lock = (lambda: print(">>> KHÓA MÁY (--no-lock: không khóa thật)", flush=True)) if a.no_lock else None
+    agent, stop = build_agent(settings, lock=fake_lock), threading.Event()
 
     def report():
         while not stop.wait(10):

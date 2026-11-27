@@ -109,7 +109,7 @@ def server_client(settings: AgentSettings, store: LocalStore) -> ServerClient:
     return ServerClient(httpx.Client(base_url=settings.server_url, timeout=10), store)
 
 
-def build_agent(settings: AgentSettings) -> Agent:
+def build_agent(settings: AgentSettings, lock: Callable[[], None] | None = None) -> Agent:
     """Dựng Agent thật trên Windows. Cần đã ghép đôi (store có device_id, child_id)."""
     from ogk.agent import winsys
 
@@ -121,4 +121,4 @@ def build_agent(settings: AgentSettings) -> Agent:
     syncer = Syncer(server_client(settings, store), store, cache, clock)
     return Agent(store, cache, clock, Limiter(store), syncer, tz=ZoneInfo(settings.tz),
                  is_locked=winsys.session_locked, idle_seconds=winsys.user_idle_seconds,
-                 lock=winsys.lock_workstation)
+                 lock=lock or winsys.lock_workstation)
