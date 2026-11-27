@@ -13,7 +13,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 $root = Split-Path -Parent $PSScriptRoot
 $py = Join-Path $root ".venv\Scripts\python.exe"
 $data = Join-Path $env:ProgramData "OGK"
-$svc = Join-Path $root "ogkgent\service.py"
+$svc = Join-Path $root "ogk\agent\service.py"
 
 if ($Uninstall) {
     & sc.exe stop OGKAgent | Out-Null
