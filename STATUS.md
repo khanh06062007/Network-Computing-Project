@@ -15,8 +15,8 @@ Mỗi lỗi: **viết test tái hiện trước (thấy fail), rồi sửa (th�
 
 | WP | Trạng thái | Ghi chú |
 |---|---|---|
-| WP-A | CHANGES (vòng 3) | A1–A8 đạt (`e956a92`). Còn **A9, A10**. |
-| WP-B | CHANGES (vòng 3) | B2–B4 đạt; thứ tự ưu tiên đổi lại theo NT6 → **B5**. |
+| WP-A | MERGED | A1–A10 đạt (A9/A10 commit sau `be187c9`). |
+| WP-B | MERGED | B1–B5 đạt. |
 | WP-C | MERGED (`6b72e76`) | C1–C7 đạt. Ghi chú nhỏ: test C4 chưa thật sự tái hiện race (code đúng) — không bắt buộc sửa. |
 | WP-D | MERGED (`6b72e76`) | D1–D6 đạt. D7 (tray đọc lại token khi 401) chuyển vào WP-G. |
 
@@ -89,8 +89,8 @@ Mỗi lỗi: **viết test tái hiện trước (thấy fail), rồi sửa (th�
 
 | WP | Nội dung | Phụ thuộc | Trạng thái |
 |---|---|---|---|
-| WP-G | Ghép nối agent (mục WP-G trong kế hoạch) + D7 | — | **CHANGES** — chạy thật đạt: DNS chặn/SafeSearch/DoH, IPC, yêu cầu → duyệt → +15' tới agent (`e956a92`). Còn **G1–G12**. |
-| WP-E | Dashboard web Jinja2 + HTMX | — | **CHANGES** — giao diện đạt, htmx khớp SRI 2.0.4. Còn **E1–E4**. |
+| WP-G | Ghép nối agent + D7 | — | **CLAIMED (Claude Code, 02:15 28/11)** — Antigravity đứng im từ 01:21 nên Claude làm phía agent G1–G12. Antigravity: **không sửa** file của WP-G. |
+| WP-E | Dashboard + phần server của G1/G10 | — | **CLAIMED (Claude Code, 02:15 28/11)** — làm tiếp từ các test RED Antigravity đã viết. Antigravity: **không sửa** file web/server. |
 | WP-F | TLS + ghim chứng chỉ, AES-GCM, DPAPI, PRIVACY.md, PROTOCOL.md, ACCEPTANCE.md | E, G MERGED | TODO |
 | WP-H | Đóng gói `OGK.exe` (PyInstaller) + script demo để người dùng test | F MERGED | TODO |
 
