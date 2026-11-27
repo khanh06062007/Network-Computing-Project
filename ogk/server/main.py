@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import sessionmaker
 
 from ogk.server import models  # noqa: F401  (đăng ký bảng vào Base.metadata)
-from ogk.server import (clock, retention, routes_admin, routes_auth, routes_children, routes_devices,
+from ogk.server import (clock, crypto, retention, routes_admin, routes_auth, routes_children, routes_devices,
                         routes_events, routes_policy, routes_reports, routes_requests, routes_ws, web)
 from ogk.server.config import Settings
 from ogk.server.db import Base, make_engine
@@ -20,6 +20,7 @@ log = logging.getLogger(__name__)
 
 
 def create_app(settings: Settings) -> FastAPI:
+    crypto.set_key(crypto.load_data_key(settings))
     engine = make_engine(settings.db_url)
     Base.metadata.create_all(engine)
     SessionLocal = sessionmaker(engine, expire_on_commit=False)

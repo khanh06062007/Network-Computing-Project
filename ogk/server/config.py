@@ -9,3 +9,4 @@ class Settings(BaseSettings):
     jwt_secret: str = Field(min_length=32)
     signing_key_path: str = "certs/policy_signing.pem"
     cookie_secure: bool = True
+    data_key: str | None = None  # base64 32 byte; không có thì dùng DPAPI (Windows)

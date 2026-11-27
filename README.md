@@ -25,6 +25,17 @@ Python của msys/MinGW không dùng được (pywin32 cho agent cần CPython b
 
 Mở <http://localhost:8000/docs> để thử API bằng Swagger.
 
+### Chạy với TLS (lab)
+
+```powershell
+.venv\Scripts\python scripts\gen_tls.py --out certs --host localhost --host 127.0.0.1 --host 192.168.1.10
+.venv\Scripts\python -m ogk.server --host 0.0.0.0 --port 8443 --tls-dir certs
+```
+
+`gen_tls.py` tạo CA tự ký (`ca.pem`/`ca.key`, 10 năm) và chứng chỉ server (`server.pem`/`server.key`, 825 ngày, SAN cho mọi `--host`), rồi in SHA-256 của `server.pem` để agent ghim. Server chỉ nhận TLS ≥ 1.2. Chép `ca.pem` sang máy của trẻ; không chép `*.key`. Thêm `--host` cho IP LAN của server, sinh lại khi IP đổi. `--no-tls` chạy HTTP thường (khi đó đặt `OGK_COOKIE_SECURE=false`).
+
+Trường nhạy cảm trong CSDL (tên trẻ, lời nhắn/phản hồi yêu cầu, nội dung nhật ký kiểm toán) được mã hóa AES-GCM. Khóa lấy từ `OGK_DATA_KEY`; nếu không đặt, trên Windows server tự tạo khóa và bọc bằng DPAPI vào `certs\data_key.dpapi` (cạnh khóa ký). Mất khóa là mất dữ liệu đã mã hóa.
+
 ```powershell
 .venv\Scripts\python -m pytest -q
 ```
@@ -54,7 +65,8 @@ Thử nhanh không cần service: `scripts\demo_setup.py` tạo sẵn phụ huyn
 | `OGK_JWT_SECRET` | *(bắt buộc, ≥ 32 ký tự)* | Khóa ký token truy cập của thiết bị |
 | `OGK_DB_URL` | `sqlite:///./ogk.db` | CSDL (SQLite, chế độ WAL) |
 | `OGK_SIGNING_KEY_PATH` | `certs/policy_signing.pem` | Khóa bí mật Ed25519 ký chính sách; `*.pub.pem` cài kèm agent |
-| `OGK_COOKIE_SECURE` | `true` | Đặt `false` khi chạy HTTP cục bộ (TLS bật ở kế hoạch 6) |
+| `OGK_COOKIE_SECURE` | `true` | Đặt `false` khi chạy HTTP cục bộ (`--no-tls`) |
+| `OGK_DATA_KEY` | *(không đặt → DPAPI trên Windows)* | Khóa AES-GCM mã hóa trường nhạy cảm, base64 của 32 byte |
 | `OGK_AGENT_DATA` | `%ProgramData%\OGK` | (agent) thư mục dữ liệu cục bộ |
 | `OGK_AGENT_SERVER_URL` | `http://localhost:8000` | (agent) địa chỉ server, thường lấy từ lúc `enroll` |
 

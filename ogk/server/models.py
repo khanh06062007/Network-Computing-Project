@@ -4,6 +4,7 @@ from sqlalchemy import DateTime, ForeignKey, String, Text, TypeDecorator, Unique
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ogk.server import clock
+from ogk.server.crypto import EncryptedText
 from ogk.server.db import Base
 
 
@@ -56,7 +57,7 @@ class Child(Base):
     __tablename__ = "children"
     id: Mapped[int] = mapped_column(primary_key=True)
     parent_id: Mapped[int] = mapped_column(ForeignKey("parents.id", ondelete="CASCADE"), index=True)
-    name: Mapped[str] = mapped_column(String(50))
+    name: Mapped[str] = mapped_column(EncryptedText("children.name"))
     birth_year: Mapped[int]
     child_password_hash: Mapped[str | None] = mapped_column(String(255), default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
@@ -130,9 +131,9 @@ class ChildRequest(Base):
     device_id: Mapped[int] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"))
     kind: Mapped[str] = mapped_column(String(10))
     subject: Mapped[str] = mapped_column(String(253), default="")
-    note: Mapped[str] = mapped_column(String(500), default="")
+    note: Mapped[str] = mapped_column(EncryptedText("child_requests.note"), default="")
     status: Mapped[str] = mapped_column(String(10), default="pending")
-    response: Mapped[str] = mapped_column(String(500), default="")
+    response: Mapped[str] = mapped_column(EncryptedText("child_requests.response"), default="")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=_now)
     decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
@@ -155,6 +156,7 @@ class AuditLog(Base):
     actor: Mapped[str] = mapped_column(String(10), default="parent")
     action: Mapped[str] = mapped_column(String(40))
     ip: Mapped[str] = mapped_column(String(45), default="")
-    old_json: Mapped[str | None] = mapped_column(Text)
-    new_json: Mapped[str | None] = mapped_column(Text)
+    # chứa tên trẻ / phản hồi phụ huynh -> mã hóa luôn
+    old_json: Mapped[str | None] = mapped_column(EncryptedText("audit_log.old_json"))
+    new_json: Mapped[str | None] = mapped_column(EncryptedText("audit_log.new_json"))
     ts: Mapped[datetime] = mapped_column(UTCDateTime, default=_now, index=True)

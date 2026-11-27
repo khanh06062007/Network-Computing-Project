@@ -24,6 +24,7 @@ def settings(tmp_path):
         db_url=f"sqlite:///{tmp_path / 'test.db'}",
         jwt_secret="t" * 32,
         signing_key_path=str(key_path),
+        data_key="dGVzdC1rZXktMzItYnl0ZXMtZm9yLW9nay10ZXN0cyE=",  # khóa thử cố định, 32 byte
     )
 
 
