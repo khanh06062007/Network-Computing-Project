@@ -3,6 +3,7 @@ import json
 import threading
 import time
 
+import pytest
 from websockets.sync.server import serve
 
 from ogk.agent.wsclient import WsCommandClient, to_ws_url
@@ -65,9 +66,14 @@ def test_wsclient_connects_with_bearer_and_delivers_commands():
     assert commands == [{"type": "command", "id": 7, "kind": "add_time", "arg": 15}]
 
 
-def test_wsclient_backoff_and_reset_on_reconnect():
+@pytest.mark.parametrize("alive_sec, expected", [
+    (31.0, [2.0, 4.0, 6.0, 2.0, 4.0]),  # sống >= 30 s rồi mới mất → reset backoff
+    (1.0, [2.0, 4.0, 6.0, 6.0, 6.0]),   # nối được nhưng rớt ngay → không reset (G12)
+])
+def test_wsclient_backoff_reset_only_after_30s_alive(alive_sec, expected):
     waits: list[float] = []
     stop_flag = False
+    clock = [0.0]
 
     class FakeStop:
         def is_set(self) -> bool:
@@ -98,6 +104,7 @@ def test_wsclient_backoff_and_reset_on_reconnect():
         def recv(self, timeout=None):
             if self._msgs:
                 return self._msgs.pop(0)
+            clock[0] += alive_sec
             raise RuntimeError("disconnected")
 
     def fake_connect(url, additional_headers=None):
@@ -122,9 +129,9 @@ def test_wsclient_backoff_and_reset_on_reconnect():
         connect_fn=fake_connect,
         min_backoff=2.0,
         max_backoff=6.0,
+        mono=lambda: clock[0],
     )
     client.run_forever()
 
-    # Thất bại 3 lần -> backoff 2, 4, 6 (cắt ở max_backoff=6); nối thành công lần 4 -> reset về 2.0 khi ngắt
-    assert waits == [2.0, 4.0, 6.0, 2.0, 4.0]
+    assert waits == expected
     assert cmds == [{"type": "command", "id": 1, "kind": "lock", "arg": 0}]

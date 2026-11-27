@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+import time
 from collections.abc import Callable
 
 import websockets.sync.client
@@ -41,6 +42,7 @@ class WsCommandClient:
         connect_fn=websockets.sync.client.connect,
         min_backoff: float = 2.0,
         max_backoff: float = 60.0,
+        mono: Callable[[], float] = time.monotonic,
     ) -> None:
         self.ws_url = ws_url
         self.token_provider = token_provider
@@ -50,16 +52,18 @@ class WsCommandClient:
         self.connect_fn = connect_fn
         self.min_backoff = min_backoff
         self.max_backoff = max_backoff
+        self.mono = mono
 
     def run_forever(self) -> None:
         delay = self.min_backoff
         while not self.stop.is_set():
+            connected_at = None
             try:
                 if self.refresh_auth is not None:
                     self.refresh_auth()
                 headers = {"Authorization": f"Bearer {self.token_provider()}"}
                 with self.connect_fn(self.ws_url, additional_headers=headers) as ws:
-                    delay = self.min_backoff
+                    connected_at = self.mono()
                     while not self.stop.is_set():
                         try:
                             raw = ws.recv(timeout=1.0)
@@ -75,6 +79,9 @@ class WsCommandClient:
             except Exception:
                 if self.stop.is_set():
                     break
+                # chỉ reset backoff khi kết nối đã sống >= 30 s (server nhận rồi đóng ngay → không dội server)
+                if connected_at is not None and self.mono() - connected_at >= 30.0:
+                    delay = self.min_backoff
                 log.debug("Mất kết nối WebSocket, thử lại sau %.1f s", delay, exc_info=True)
                 if self.stop.wait(delay):
                     break

@@ -1,4 +1,5 @@
 """Kiểm thử IPC cục bộ giữa agent và tray UI (TDD)."""
+import os
 import queue
 import threading
 
@@ -157,6 +158,7 @@ def ipc_server():
     now = [50.0]
     state = IpcState(mono=lambda: now[0])
     state.update_status(state="ok", remaining_sec=2700, used_sec=300, policy_version=3, child_name="Bé An")
+    state.tray_pid = os.getpid()  # G2: tiến trình test đóng vai tray (tra PID thật qua psutil)
     server = IpcServer(state, token="secret-token-123", port=0)
     server.start()
     try:
@@ -262,3 +264,35 @@ def test_ipc_server_requests_full_returns_429(ipc_server):
         r = client.post("/requests", json={"kind": "more_time", "subject": "", "note": "extra"})
         assert r.status_code == 429
         assert "đầy" in r.json()["error"].lower()
+
+
+def test_g2_heartbeat_only_from_tray_pid_or_child(ipc_server):
+    server, state, now = ipc_server
+    spoofs = []
+    state.on_spoof = lambda: spoofs.append(1)
+    headers = {"X-OGK-Token": "secret-token-123"}
+    base = f"http://127.0.0.1:{server.port}"
+
+    # Peer là tiến trình khác (không phải tray, không phải con của tray) → bỏ qua idle_sec
+    state.tray_pid = 4242
+    state.parent_pids = lambda pid: [1, 2]
+    now[0] = 90.0
+    with httpx.Client(base_url=base, headers=headers, timeout=3.0) as client:
+        r = client.post("/heartbeat", json={"idle_sec": 99999})
+        assert r.status_code == 200
+        assert state.idle_sec is None and state.last_tray_seen == float("-inf")
+        assert spoofs == [1]
+
+        # Peer là con của tray (pythonw của venv sinh pythonw gốc) → chấp nhận
+        state.parent_pids = lambda pid: [4242, 1]
+        client.post("/heartbeat", json={"idle_sec": 3})
+        assert state.idle_sec == 3 and state.last_tray_seen == 90.0
+        assert spoofs == [1]
+
+        # Chưa biết PID tray → từ chối; trust_any_peer (console --no-tray) → nhận mọi peer
+        state.tray_pid = None
+        client.post("/heartbeat", json={"idle_sec": 5})
+        assert state.idle_sec == 3 and spoofs == [1, 1]
+        state.trust_any_peer = True
+        client.post("/heartbeat", json={"idle_sec": 6})
+        assert state.idle_sec == 6

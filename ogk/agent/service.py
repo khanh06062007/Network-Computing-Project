@@ -12,7 +12,6 @@ if __name__ == "__main__":  # SCM chạy python.exe gốc: tự thêm venv + g�
     _site.addsitedir(str(_root / ".venv" / "Lib" / "site-packages"))
     _sys.path.insert(0, str(_root))
 
-import json
 import logging
 import logging.handlers
 import sys
@@ -23,11 +22,10 @@ import servicemanager
 import win32service
 import win32serviceutil
 
-from ogk.agent import netconfig, winsys
+from ogk.agent import winsys
 from ogk.agent.config import AgentSettings
-from ogk.agent.dnsproxy import DnsProxy
 from ogk.agent.ipc import IpcServer, ensure_tray_token
-from ogk.agent.runner import build_agent, open_store
+from ogk.agent.runner import build_agent, open_store, start_dns, stop_dns
 
 
 def _tray_pythonw() -> str:
@@ -55,6 +53,10 @@ class OGKAgentService(win32serviceutil.ServiceFramework):
         self.ReportServiceStatus(win32service.SERVICE_STOP_PENDING)
         self.stop.set()
 
+    def SvcShutdown(self):
+        # Windows tắt máy: dừng vòng lặp để finally khôi phục DNS gốc
+        self.stop.set()
+
     def SvcDoRun(self):
         settings = AgentSettings()
         settings.data.mkdir(parents=True, exist_ok=True)
@@ -76,44 +78,12 @@ class OGKAgentService(win32serviceutil.ServiceFramework):
         ipc_srv = IpcServer(agent.ipc, token)
         ipc_srv.start()
 
-        saved_dns: dict[str, list[str]] | None = None
-        upstream = ("1.1.1.1", 53)
-        try:
-            saved_dns = netconfig.current_dns()
-            store.set("saved_dns", json.dumps(saved_dns, ensure_ascii=False))
-            upstream = netconfig.upstream_from(saved_dns)
-        except Exception:
-            log.exception("Không đọc được DNS hiện tại")
-
-        dns_v4 = DnsProxy("127.0.0.1", 53, upstream, agent.decide_dns, agent.on_dns_query)
-        dns_v6: DnsProxy | None = DnsProxy("::1", 53, upstream, agent.decide_dns, agent.on_dns_query)
-        dns_v4.start()
-        try:
-            dns_v6.start()
-        except OSError as exc:
-            log.warning("Không bật được proxy DNS IPv6: %s", exc)
-            dns_v6 = None
-
-        dns_changed = False
-        if saved_dns is not None:
-            try:
-                saved_dns = netconfig.point_dns_to_localhost()
-                store.set("saved_dns", json.dumps(saved_dns, ensure_ascii=False))
-                dns_changed = True
-            except Exception:
-                log.exception("Không đổi được DNS hệ thống về localhost")
-
+        # lỗi DNS (vd. cổng 53 bận) chỉ ghi log + sự kiện; phần còn lại của agent vẫn chạy
+        proxies = start_dns(agent, 53, redirect=True, strict=False)
         try:
             agent.run_forever(self.stop)
         finally:
-            if dns_changed and saved_dns is not None:
-                try:
-                    netconfig.restore_dns(saved_dns)
-                except Exception:
-                    log.exception("Không khôi phục được DNS hệ thống")
-            if dns_v6 is not None:
-                dns_v6.stop()
-            dns_v4.stop()
+            stop_dns(agent, proxies)
             ipc_srv.stop()
 
 

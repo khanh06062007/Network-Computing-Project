@@ -1,6 +1,7 @@
 """Vòng lặp agent: mỗi giây đếm giờ + áp chính sách; luồng phụ đồng bộ server mỗi 60 s."""
 from __future__ import annotations
 
+import json
 import logging
 import queue
 import sys
@@ -15,11 +16,13 @@ from zoneinfo import ZoneInfo
 import httpx
 from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
+from ogk.agent import netconfig
 from ogk.agent.appcontrol import AppController, AppDecision
 from ogk.agent.budgets import CategoryBudgets
 from ogk.agent.clock import TrustedClock
 from ogk.agent.config import AgentSettings
 from ogk.agent.dnsfilter import CategoryDB, DomainDecision, decide_domain, registered_domain
+from ogk.agent.dnsproxy import DnsProxy
 from ogk.agent.ipc import IpcState
 from ogk.agent.limiter import Decision, Limiter
 from ogk.agent.policy_cache import PolicyCache
@@ -33,7 +36,16 @@ IDLE_LIMIT_SEC = 300
 RELOCK_EVERY_SEC = 3
 MAX_TICK_SEC = 5
 SYNC_EVERY_SEC = 60
+FIRST_SYNC_WAIT_SEC = 10
 _MAX_SEEN_COMMANDS = 500
+_THROTTLE_MAX = 512
+
+
+def _prune(d: dict[str, float], m: float) -> None:
+    """Giữ dict throttle gọn: khi quá lớn thì bỏ mục cũ hơn 1 giờ."""
+    if len(d) > _THROTTLE_MAX:
+        for k in [k for k, ts in d.items() if m - ts > 3600.0]:
+            del d[k]
 
 
 class Agent:
@@ -56,7 +68,7 @@ class Agent:
         cats: CategoryDB | None = None,
         child_name: str = "",
         parent_email: str = "",
-        watchdog_launch: Callable[[], bool] | None = None,
+        watchdog_launch: Callable[[], int | None] | None = None,
         app_scan_interval: float = 2.0,
     ):
         self.store, self.cache, self.clock, self.limiter, self.syncer = store, cache, clock, limiter, syncer
@@ -91,11 +103,30 @@ class Agent:
         self._domain_log_at: dict[str, float] = {}
         self._domain_block_at: dict[str, float] = {}
         self._known_requests: dict[int, str] = {}
+        self._last_spoof_event = float("-inf")
 
         if self.ipc is not None:
             self.ipc.status_provider = self._ipc_status
             self.ipc.report_provider = self._ipc_report
             self.ipc.audit_provider = self._ipc_audit
+            self.ipc.on_spoof = self._on_ipc_spoof
+
+    def _on_ipc_spoof(self) -> None:
+        """Heartbeat IPC không đến từ tray của agent: ghi sự kiện, tối đa 1 lần/10 phút."""
+        m = self._mono()
+        if m - self._last_spoof_event >= 600.0:
+            self._last_spoof_event = m
+            log.warning("Heartbeat IPC từ tiến trình lạ — bỏ qua.")
+            self._event("unlock_request", "ipc_spoof")
+
+    def _refresh_identity(self) -> None:
+        """Lấy tên trẻ + email phụ huynh từ GET /devices/me (cũng làm mới token cho WebSocket)."""
+        me = self.syncer.client.request("GET", "/devices/me").raise_for_status().json()
+        for key in ("child_name", "parent_email"):
+            val = str(me.get(key) or "")
+            if val and val != getattr(self, key):
+                setattr(self, key, val)
+                self.store.set(key, val)
 
     def _rule_by(self) -> str:
         return f"Bố/mẹ ({self.parent_email})" if self.parent_email else "Bố/mẹ"
@@ -177,21 +208,23 @@ class Agent:
         emit_query = False
         emit_block = False
         with self._dns_lock:
+            _prune(self._domain_log_at, m)
+            _prune(self._domain_block_at, m)
             if m - self._domain_log_at.get(reg, float("-inf")) >= 600.0:
                 self._domain_log_at[reg] = m
                 emit_query = True
             if decision.action != "block" and decision.category:
                 self._recent_domain_cats[decision.category] = m
             if decision.action == "block":
-                if m - self._domain_block_at.get(norm, float("-inf")) >= 60.0:
-                    self._domain_block_at[norm] = m
+                if m - self._domain_block_at.get(reg, float("-inf")) >= 60.0:
+                    self._domain_block_at[reg] = m
                     emit_block = True
 
         ver = self.cache.version
         if emit_query:
             self._event("domain_query", reg, policy_id=ver)
         if emit_block:
-            self._event("blocked_domain", norm, policy_id=ver)
+            self._event("blocked_domain", reg, policy_id=ver)
             if self.ipc is not None:
                 if decision.reason == "doh":
                     msg = "Kết nối DNS mã hóa (DoH) bị tắt để áp dụng bộ lọc an toàn."
@@ -204,9 +237,9 @@ class Agent:
                 can_req = decision.reason != "doh" and decision.category != "inappropriate"
                 self.ipc.push_notice(
                     "blocked_domain",
-                    f"Đã chặn {norm}",
+                    f"Đã chặn {reg}",
                     msg,
-                    subject=norm,
+                    subject=reg,
                     rule_by=self._rule_by(),
                     can_request=can_req,
                 )
@@ -230,33 +263,33 @@ class Agent:
             elif kind == "unlock":
                 self.limiter.force_unlock()
             elif kind == "wipe":
-                self.store.wipe()
-                self.limiter._day = None
-                self.limiter._used = 0.0
-                self.limiter._bonus = 0
-                self.exhausted = set()
-                with self._dns_lock:
-                    self._recent_domain_cats.clear()
+                # chỉ xóa dữ liệu báo cáo; bộ đếm quota/nhóm hôm nay là dữ liệu áp luật nên giữ lại
+                self.store.wipe(keep_day=self.clock.local(self.tz).date().isoformat())
 
     def _update_watchdog(self, m: float, session_locked: bool) -> None:
         if session_locked or self.ipc is None or self._watchdog_launch is None:
             return
         if m - self.ipc.last_tray_seen <= 60.0:
+            if self.paused:
+                log.info("Biểu tượng khay đã quay lại — tiếp tục áp luật.")
             self._watchdog_fails = 0
             self._watchdog_pending = False
             self.paused = False
             return
-        if self._watchdog_pending and m - self._watchdog_last_launch >= 60.0:
+        if m - self._watchdog_last_launch < 60.0:
+            return
+        if self._watchdog_pending:  # lần khởi chạy trước thành công mà tray vẫn không xuất hiện
             self._watchdog_fails += 1
-            self._watchdog_pending = False
             if self._watchdog_fails >= 3 and not self.paused:
                 self.paused = True
                 log.warning("Không thấy biểu tượng khay sau 3 lần khởi chạy — tạm dừng áp luật.")
                 self._event("unlock_request", "tray_watchdog_paused")
-        if not self.paused and not self._watchdog_pending and m - self._watchdog_last_launch >= 60.0:
-            self._watchdog_launch()
-            self._watchdog_last_launch = m
-            self._watchdog_pending = True
+        # vẫn khởi chạy lại mỗi 60 s khi đang tạm dừng, để tự tiếp tục khi tray sống lại
+        pid = self._watchdog_launch()
+        self._watchdog_last_launch = m
+        self._watchdog_pending = bool(pid)
+        if pid:
+            self.ipc.tray_pid = int(pid)
 
     def tick(self) -> Decision:
         m = self._mono()
@@ -399,14 +432,27 @@ class Agent:
                     subject=subj,
                     rule_by=self._rule_by(),
                 )
+        # chỉ yêu cầu còn pending mới cần theo dõi chuyển trạng thái → dict không phình mãi
+        self._known_requests = {k: v for k, v in self._known_requests.items() if v == "pending"}
 
     def sync(self) -> None:
-        status = "locked" if self.decision and self.decision.state == "locked" else "active"
+        if self.paused:
+            status = "paused"
+        else:
+            status = "locked" if self.decision and self.decision.state == "locked" else "active"
         for c in self.syncer.sync_once(status, self.limiter.used_sec):
             self.commands.put(c)
+        try:
+            self._refresh_identity()
+        except DeviceRevoked:
+            raise
+        except Exception:
+            log.debug("Không lấy được /devices/me", exc_info=True)
         self._sync_requests()
 
     def run_forever(self, stop: threading.Event) -> None:
+        first_sync = threading.Event()
+
         def sync_loop():
             while not stop.is_set():
                 try:
@@ -416,6 +462,7 @@ class Agent:
                     stop.set()
                 except Exception:
                     log.exception("Đồng bộ lỗi")
+                first_sync.set()
                 stop.wait(SYNC_EVERY_SEC)
 
         if self.syncer is not None and str(self.syncer.client.http.base_url):
@@ -424,10 +471,13 @@ class Agent:
                 token_provider=lambda: self.store.get("access_token") or "",
                 on_command=self.commands.put,
                 stop=stop,
-                refresh_auth=lambda: self.syncer.client.request("GET", "/devices/me").raise_for_status(),
+                refresh_auth=self._refresh_identity,
             ).start()
 
-        threading.Thread(target=sync_loop, name="ogk-sync", daemon=True).start()
+        if self.syncer is not None:
+            threading.Thread(target=sync_loop, name="ogk-sync", daemon=True).start()
+            # máy mới ghép đôi chưa có chính sách: chờ lần đồng bộ đầu (có giới hạn) trước khi áp mặc định
+            first_sync.wait(FIRST_SYNC_WAIT_SEC)
         while not stop.is_set():
             try:
                 self.tick()
@@ -458,7 +508,7 @@ def build_agent(
     settings: AgentSettings,
     lock: Callable[[], None] | None = None,
     *,
-    watchdog_launch: Callable[[], bool] | None = None,
+    watchdog_launch: Callable[[], int | None] | None = None,
 ) -> Agent:
     """Dựng Agent thật trên Windows. Cần đã ghép đôi (store có device_id, child_id)."""
     from ogk.agent import winsys
@@ -490,6 +540,64 @@ def build_agent(
         exhausted=lambda: agent.exhausted,
         on_event=lambda t, s, dur: agent._event(t, s, dur, policy_id=cache.version),
         on_block=agent.notify_app_block,
-        agent_dir=Path(sys.executable).parent,
+        # venv: Scripts\python.exe chỉ là trình chuyển hướng, python thật nằm ở _base_executable
+        agent_dir=[Path(sys.executable).parent, Path(sys._base_executable).parent],
     )
     return agent
+
+
+def start_dns(agent: Agent, port: int, *, redirect: bool, net=netconfig, proxy_cls=DnsProxy,
+              strict: bool = True) -> list[DnsProxy]:
+    """Bật proxy DNS 127.0.0.1 + ::1; redirect=True thì trỏ DNS hệ thống về localhost.
+
+    strict=False (service): lỗi → ghi log + sự kiện, khôi phục DNS nếu lần trước còn trỏ về localhost, trả [].
+    """
+    store = agent.store
+    proxies: list[DnsProxy] = []
+    try:
+        raw = store.get("saved_dns") if store.get("dns_redirected") == "1" else None
+        # lần trước tắt máy/crash khi DNS còn là 127.0.0.1 → dùng lại bản gốc đã lưu, không ghi đè
+        saved = json.loads(raw) if raw else net.current_dns()
+        try:
+            dhcp = net.current_dhcp_dns()
+        except Exception:
+            dhcp = {}
+        upstream = net.upstream_from(saved, dhcp)
+        v4 = proxy_cls("127.0.0.1", port, upstream, agent.decide_dns, agent.on_dns_query)
+        v4.start()
+        proxies.append(v4)
+        v6 = proxy_cls("::1", port, upstream, agent.decide_dns, agent.on_dns_query)
+        try:
+            v6.start()
+            proxies.append(v6)
+        except OSError as exc:
+            log.warning("Không bật được proxy DNS IPv6 trên cổng %d: %s", port, exc)
+        if redirect:
+            store.set("saved_dns", json.dumps(saved, ensure_ascii=False))
+            store.set("dns_redirected", "1")  # đặt cờ trước khi đổi để crash giữa chừng vẫn khôi phục được
+            net.point_dns_to_localhost()
+        return proxies
+    except Exception:
+        if strict:
+            for p in proxies:
+                p.stop()
+            raise
+        log.exception("Không bật được proxy DNS — agent vẫn chạy phần còn lại")
+        agent._event("unlock_request", "dns_proxy_failed")
+        stop_dns(agent, proxies, net=net)
+        return []
+
+
+def stop_dns(agent: Agent, proxies: list[DnsProxy], *, net=netconfig) -> None:
+    """Tắt proxy và khôi phục DNS gốc nếu cờ dns_redirected còn; chỉ xóa cờ khi khôi phục xong."""
+    for p in proxies:
+        p.stop()
+    store = agent.store
+    if store.get("dns_redirected") != "1":
+        return
+    try:
+        net.restore_dns(json.loads(store.get("saved_dns") or "{}"))
+    except Exception:
+        log.exception("Khôi phục DNS lỗi")
+        return
+    store.delete("dns_redirected")

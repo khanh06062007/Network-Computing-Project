@@ -153,11 +153,13 @@ def test_store_kv_prefix_and_wipe_clears_cat(tmp_path):
     assert budgets.used("2026-11-27") == {"games": 120, "entertainment": 45}
 
     store.save_usage("2026-11-27", 100.0, 60)
+    store.save_usage("2026-11-28", 50.0, 0)
     store.add_event("locked", "quota", T0)
-    store.wipe()
-    assert store.kv_prefix("cat:") == {}
+    store.wipe(keep_day="2026-11-28")  # G11: giữ dữ liệu áp luật của hôm nay
+    assert store.kv_prefix("cat:") == {"cat:2026-11-28:games": "30"}
     assert store.get("device_id") == "7"
     assert store.load_usage("2026-11-27") == (0.0, 0)
+    assert store.load_usage("2026-11-28") == (50.0, 0)
     assert store.pending_events() == []
 
 
@@ -176,14 +178,12 @@ def test_dedup_commands_and_wipe_resets_limiter(tmp_path):
         env.agent.apply([{"id": i, "kind": "unlock", "arg": 0}])
     assert len(env.agent._seen_cmd_ids) == 500
 
-    # Lệnh wipe xóa kho + đặt lại bộ nhớ limiter
+    # G11: lệnh wipe xóa hàng đợi sự kiện nhưng KHÔNG reset quota hôm nay (không cho trẻ thêm giờ)
     env.agent.apply([{"id": 999, "kind": "wipe", "arg": 0}])
     assert env.store.pending_events() == []
-    assert env.agent.limiter._day is None
-    assert env.agent.limiter._used == 0.0
-    assert env.agent.limiter._bonus == 0
     env.run(2)
-    assert env.agent.limiter.used_sec == 2
+    assert env.agent.limiter.used_sec == 7
+    assert env.agent.limiter._bonus == 300
 
 
 def test_ipc_idle_overrides_local_idle_within_15s(tmp_path):
@@ -242,7 +242,7 @@ def test_tray_watchdog_pauses_after_3_failures_and_resumes(tmp_path):
 
     def launch():
         launches.append(m[0])
-        return True
+        return 4321  # pid tray
 
     cats = CategoryDB({"facebook.com": "social"})
     agent = Agent(
@@ -265,6 +265,7 @@ def test_tray_watchdog_pauses_after_3_failures_and_resumes(tmp_path):
     m[0] = 62.0
     agent.tick()
     assert launches == [62.0] and not agent.paused
+    assert ipc.tray_pid == 4321  # G2: nhớ PID tray do agent khởi chạy
 
     # Sau 60s chưa thấy tray -> fail 1, launch 2 tại t=123
     m[0] = 123.0
@@ -276,13 +277,13 @@ def test_tray_watchdog_pauses_after_3_failures_and_resumes(tmp_path):
     agent.tick()
     assert launches == [62.0, 123.0, 184.0] and not agent.paused
 
-    # Sau 60s nữa không thấy tray -> fail 3 -> tạm dừng áp luật!
+    # Sau 60s nữa không thấy tray -> fail 3 -> tạm dừng áp luật, nhưng vẫn khởi chạy lại tray (G1)
     locks_before_pause = len(locked_calls)
     scans_before_pause = scan_calls
     m[0] = 245.0
     agent.tick()
     assert agent.paused is True
-    assert launches == [62.0, 123.0, 184.0]
+    assert launches == [62.0, 123.0, 184.0, 245.0]
     assert agent.decide_dns("facebook.com") == DomainDecision("allow", "safe", None, None)
     assert len(locked_calls) == locks_before_pause
     assert scan_calls == scans_before_pause
@@ -295,9 +296,14 @@ def test_tray_watchdog_pauses_after_3_failures_and_resumes(tmp_path):
     assert len(locked_calls) == locks_before_pause
     assert scan_calls == scans_before_pause
 
+    # G1: trong lúc tạm dừng vẫn thử khởi chạy lại tray mỗi 60 s
+    m[0] = 306.0
+    agent.tick()
+    assert launches[-1] == 306.0 and agent.paused is True
+
     # Tray heartbeat quay lại -> tiếp tục áp luật
     ipc.tray_seen(0.0)
-    m[0] = 251.0
+    m[0] = 307.0
     agent.tick()
     assert agent.paused is False
     assert agent.decide_dns("facebook.com").action == "block"
@@ -364,20 +370,20 @@ def test_dns_callbacks_throttle_and_notices(tmp_path):
 
 
 def test_winsys_launch_in_user_session_mocked(monkeypatch):
-    import sys
     from types import SimpleNamespace
     from ogk.agent import winsys
 
     popen_calls = []
     monkeypatch.setattr(winsys, "_in_session_zero", lambda: False)
-    monkeypatch.setattr(winsys.subprocess, "Popen", lambda cmd, shell=False: popen_calls.append((cmd, shell)))
-    assert winsys.launch_in_user_session('"pythonw.exe" -m ogk.tray') is True
+    monkeypatch.setattr(winsys.subprocess, "Popen",
+                        lambda cmd, shell=False: popen_calls.append((cmd, shell)) or SimpleNamespace(pid=77))
+    assert winsys.launch_in_user_session('"pythonw.exe" -m ogk.tray') == 77  # trả PID tray (G2)
     assert popen_calls == [('"pythonw.exe" -m ogk.tray', False)]
 
     # Session 0 nhưng không có active console session
     monkeypatch.setattr(winsys, "_in_session_zero", lambda: True)
     monkeypatch.setattr(winsys, "_console_session", lambda: winsys._NO_SESSION)
-    assert winsys.launch_in_user_session("pythonw.exe -m ogk.tray") is False
+    assert winsys.launch_in_user_session("pythonw.exe -m ogk.tray") is None
 
     # Session 0 có console session -> gọi WTSQueryUserToken + CreateProcessAsUser
     monkeypatch.setattr(winsys, "_console_session", lambda: 1)
@@ -399,7 +405,7 @@ def test_winsys_launch_in_user_session_mocked(monkeypatch):
         "CreateProcessAsUser",
         lambda *args: created.append(args) or (FakeHandle("proc"), FakeHandle("thr"), 10, 20),
     )
-    assert winsys.launch_in_user_session('"C:\\py\\pythonw.exe" -m ogk.tray') is True
+    assert winsys.launch_in_user_session('"C:\\py\\pythonw.exe" -m ogk.tray') == 10
     assert len(created) == 1
     assert created[0][2] == '"C:\\py\\pythonw.exe" -m ogk.tray'
     assert created[0][6] == (winsys.win32con.CREATE_NO_WINDOW | winsys.win32con.CREATE_UNICODE_ENVIRONMENT)
@@ -408,8 +414,7 @@ def test_winsys_launch_in_user_session_mocked(monkeypatch):
 
     # Lỗi Win32 -> trả False
     monkeypatch.setattr(winsys.win32ts, "WTSQueryUserToken", lambda sid: (_ for _ in ()).throw(OSError("boom")))
-    assert winsys.launch_in_user_session("pythonw.exe -m ogk.tray") is False
-    assert sys.platform == "win32" or True
+    assert winsys.launch_in_user_session("pythonw.exe -m ogk.tray") is None
 
 
 def test_notices_warning_grace_locked_and_request_retry_on_sync_error(tmp_path):
@@ -479,4 +484,290 @@ def test_notices_warning_grace_locked_and_request_retry_on_sync_error(tmp_path):
     assert len(ipc.requests) == 0
     answered = [n for n in ipc.notices(0) if n["kind"] == "request_answered"]
     assert len(answered) == 1 and "từ chối" in answered[0]["message"] and "Học xong đã" in answered[0]["message"]
+    assert agent._known_requests == {}  # G11: chỉ giữ yêu cầu còn pending
 
+
+
+# ---------------- Vòng 3: G1–G12 ----------------
+
+def _ipc_env(tmp_path, **kw):
+    from ogk.agent.ipc import IpcState
+
+    m = [0.0]
+    ipc = IpcState(mono=lambda: m[0])
+    store = LocalStore(tmp_path / "g.db")
+    clock = TrustedClock(store, mono=lambda: m[0], wall=lambda: T0)
+    cache = PolicyCache(store, KEY.public_key(), child_id=1)
+    body = {**default_policy_body().model_dump(), "schedule": ["1" * 48] * 7}
+    p = Policy(child_id=1, version=2, issued_at=T0, **body)
+    cache.accept(p.model_dump(mode="json"), sign_policy(p, KEY), now=T0)
+    agent = Agent(store, cache, clock, Limiter(store), kw.pop("syncer", None), tz=TZ,
+                  is_locked=lambda: False, idle_seconds=lambda: 0.0, lock=lambda: None,
+                  mono=lambda: m[0], ipc=ipc, **kw)
+    return agent, ipc, store, m
+
+
+def test_g1_failed_launch_not_counted(tmp_path):
+    launches = []
+    agent, ipc, store, m = _ipc_env(tmp_path, watchdog_launch=lambda: launches.append(m[0]) and None)
+    for t in range(1, 600, 61):
+        m[0] = float(t)
+        agent.tick()
+    assert len(launches) >= 9
+    assert agent.paused is False  # launch() trả None → không tính là thất bại
+
+
+def test_g1_heartbeat_reports_paused(tmp_path):
+    from types import SimpleNamespace
+
+    sent = []
+
+    class FakeSyncer:
+        client = SimpleNamespace(http=SimpleNamespace(base_url=""))
+
+        def sync_once(self, status, used_sec):
+            sent.append(status)
+            return []
+
+    agent, ipc, store, m = _ipc_env(tmp_path, syncer=FakeSyncer())
+    agent.ipc = None  # bỏ qua _sync_requests
+    agent.sync()
+    agent.paused = True
+    agent.sync()
+    assert sent == ["active", "paused"]
+
+
+def test_g2_ipc_spoof_event_throttled(tmp_path):
+    agent, ipc, store, m = _ipc_env(tmp_path)
+    assert ipc.on_spoof is not None
+    ipc.on_spoof()
+    m[0] = 300.0
+    ipc.on_spoof()
+    subjects = [e["subject"] for e in store.pending_events() if e["type"] == "unlock_request"]
+    assert subjects == ["ipc_spoof"]
+    m[0] = 601.0
+    ipc.on_spoof()
+    assert [e["subject"] for e in store.pending_events() if e["type"] == "unlock_request"] == ["ipc_spoof"] * 2
+
+
+def test_g3_run_forever_syncs_before_first_tick(tmp_path):
+    import threading
+    import time as _time
+    from types import SimpleNamespace
+
+    order = []
+    stop = threading.Event()
+
+    class FakeSyncer:
+        client = SimpleNamespace(http=SimpleNamespace(base_url=""))
+
+        def sync_once(self, status, used_sec):
+            _time.sleep(0.3)
+            order.append("sync")
+            return []
+
+    agent, ipc, store, m = _ipc_env(tmp_path, syncer=FakeSyncer())
+    agent.ipc = None
+
+    def fake_tick():
+        order.append("tick")
+        stop.set()
+
+    agent.tick = fake_tick
+    agent.run_forever(stop)
+    assert order[0] == "sync"
+
+
+def test_g6_blocked_domain_uses_registered_domain(tmp_path):
+    from ogk.agent.dnsfilter import CategoryDB
+
+    agent, ipc, store, m = _ipc_env(tmp_path, cats=CategoryDB({"facebook.com": "social"}))
+    for name in ("www.facebook.com", "m.facebook.com", "facebook.com"):
+        agent.on_dns_query(name, agent.decide_dns(name))
+    blocked = [e["subject"] for e in store.pending_events() if e["type"] == "blocked_domain"]
+    assert blocked == ["facebook.com"]
+    notices = [n for n in ipc.notices(0) if n["kind"] == "blocked_domain"]
+    assert [n["subject"] for n in notices] == ["facebook.com"]
+
+
+def test_g11_dns_throttle_dicts_bounded(tmp_path):
+    from ogk.agent.dnsfilter import DomainDecision
+
+    agent, ipc, store, m = _ipc_env(tmp_path)
+    for i in range(2000):
+        agent._domain_log_at[f"d{i}.example"] = 0.0
+        agent._domain_block_at[f"d{i}.example"] = 0.0
+    m[0] = 4000.0
+    agent.on_dns_query("new.example", DomainDecision("block", "rule", None, None))
+    assert len(agent._domain_log_at) < 100 and len(agent._domain_block_at) < 100
+
+
+def test_g10_identity_from_devices_me(tmp_path):
+    from types import SimpleNamespace
+
+    class Resp(SimpleNamespace):
+        def raise_for_status(self):
+            return self
+
+    class FakeClient:
+        http = SimpleNamespace(base_url="")
+
+        def request(self, method, path, **kw):
+            assert (method, path) == ("GET", "/devices/me")
+            return Resp(status_code=200, json=lambda: {"id": 1, "child_id": 1, "child_name": "Bé Na",
+                                                       "parent_email": "me@example.com"})
+
+    class FakeSyncer:
+        client = FakeClient()
+
+        def sync_once(self, status, used_sec):
+            return []
+
+    agent, ipc, store, m = _ipc_env(tmp_path, syncer=FakeSyncer())
+    agent.ipc = None
+    agent.sync()
+    assert agent.child_name == "Bé Na" and agent.parent_email == "me@example.com"
+    assert store.get("child_name") == "Bé Na" and store.get("parent_email") == "me@example.com"
+    assert agent._rule_by() == "Bố/mẹ (me@example.com)"
+
+
+class _FakeProxy:
+    instances: list = []
+    fail_hosts: set = set()
+
+    def __init__(self, host, port, upstream, decide, on_query):
+        self.host, self.port, self.upstream = host, port, upstream
+        self.started = self.stopped = False
+        _FakeProxy.instances.append(self)
+
+    def start(self):
+        if self.host in _FakeProxy.fail_hosts:
+            raise OSError("port busy")
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+
+def _fake_net(current, dhcp, calls):
+    from types import SimpleNamespace
+    from ogk.agent import netconfig
+
+    return SimpleNamespace(
+        current_dns=lambda: dict(current),
+        current_dhcp_dns=lambda: dict(dhcp),
+        upstream_from=netconfig.upstream_from,
+        point_dns_to_localhost=lambda: calls.append("point") or dict(current),
+        restore_dns=lambda saved: calls.append(("restore", saved)),
+    )
+
+
+def test_g4_g5_start_stop_dns_reuses_saved_and_dhcp_upstream(tmp_path):
+    import json
+    from ogk.agent.runner import start_dns, stop_dns
+
+    _FakeProxy.instances, _FakeProxy.fail_hosts = [], set()
+    agent, ipc, store, m = _ipc_env(tmp_path)
+    calls = []
+    # Lần 1: adapter DHCP (static rỗng), DHCP cấp 192.168.1.1 → upstream phải là DNS DHCP (G5)
+    net = _fake_net({"Wi-Fi": []}, {"Wi-Fi": ["192.168.1.1"]}, calls)
+    proxies = start_dns(agent, 0, redirect=True, net=net, proxy_cls=_FakeProxy)
+    assert [p.host for p in proxies] == ["127.0.0.1", "::1"]
+    assert proxies[0].upstream == ("192.168.1.1", 53)
+    assert store.get("dns_redirected") == "1" and json.loads(store.get("saved_dns")) == {"Wi-Fi": []}
+    assert calls == ["point"]
+
+    # Máy tắt đột ngột: lần start sau DNS hiện tại là loopback → phải dùng lại saved_dns cũ (G4)
+    calls.clear()
+    net2 = _fake_net({"Wi-Fi": ["127.0.0.1", "::1"]}, {"Wi-Fi": ["192.168.1.1"]}, calls)
+    start_dns(agent, 0, redirect=True, net=net2, proxy_cls=_FakeProxy)
+    assert json.loads(store.get("saved_dns")) == {"Wi-Fi": []}
+
+    stop_dns(agent, proxies, net=net2)
+    assert all(p.stopped for p in proxies)
+    assert calls[-1] == ("restore", {"Wi-Fi": []})
+    assert store.get("dns_redirected") is None
+
+    # Không có cờ → stop không đụng DNS hệ thống
+    calls.clear()
+    stop_dns(agent, [], net=net2)
+    assert calls == []
+
+
+def test_g8_start_dns_failure_non_strict_restores_and_logs(tmp_path):
+    import pytest as _pytest
+    from ogk.agent.runner import start_dns
+
+    _FakeProxy.instances, _FakeProxy.fail_hosts = [], {"127.0.0.1"}
+    agent, ipc, store, m = _ipc_env(tmp_path)
+    store.set("saved_dns", '{"Ethernet": ["8.8.8.8"]}')
+    store.set("dns_redirected", "1")  # lần trước crash khi DNS còn trỏ về localhost
+    calls = []
+    net = _fake_net({"Ethernet": ["127.0.0.1"]}, {}, calls)
+    assert start_dns(agent, 53, redirect=True, net=net, proxy_cls=_FakeProxy, strict=False) == []
+    assert calls == [("restore", {"Ethernet": ["8.8.8.8"]})]  # không để máy mất mạng
+    assert store.get("dns_redirected") is None
+    assert any(e["type"] == "unlock_request" and e["subject"] == "dns_proxy_failed" for e in store.pending_events())
+
+    with _pytest.raises(OSError):
+        start_dns(agent, 53, redirect=False, net=net, proxy_cls=_FakeProxy)
+
+
+def test_g9_build_agent_protects_base_python_dir(tmp_path):
+    import sys
+    from pathlib import Path
+    from cryptography.hazmat.primitives import serialization
+    from ogk.agent.config import AgentSettings
+    from ogk.agent.runner import build_agent
+
+    (tmp_path / "policy_signing.pub.pem").write_bytes(KEY.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+    LocalStore(tmp_path / "agent.db").set("child_id", "1")
+    agent = build_agent(AgentSettings(data=tmp_path), lock=lambda: None)
+    dirs = [Path(d) for d in agent.apps._agent_dir]
+    assert Path(sys.executable).parent in dirs and Path(sys._base_executable).parent in dirs
+
+
+def _console_main(monkeypatch, tmp_path, argv):
+    """Chạy `ogk.agent run` với mọi thứ hệ thống được thay bằng đồ giả."""
+    from types import SimpleNamespace
+    import ogk.agent.__main__ as cli
+    from ogk.agent.ipc import IpcState
+
+    monkeypatch.setenv("OGK_AGENT_DATA", str(tmp_path))
+    LocalStore(tmp_path / "agent.db").set("child_id", "1")
+    rec = {"start_dns": [], "stop_dns": 0}
+    agent = SimpleNamespace(ipc=IpcState(), store=LocalStore(tmp_path / "x.db"), decision=None,
+                            run_forever=lambda stop: None)
+    monkeypatch.setattr(cli, "build_agent", lambda settings, lock=None: agent)
+    monkeypatch.setattr(cli, "ensure_tray_token", lambda d: "tok")
+    monkeypatch.setattr(cli, "IpcServer", lambda state, token: SimpleNamespace(start=lambda: None, stop=lambda: None))
+    monkeypatch.setattr(cli, "_launch_tray", lambda: SimpleNamespace(pid=999, poll=lambda: 0))
+    monkeypatch.setattr(cli, "start_dns", lambda ag, port, redirect: rec["start_dns"].append((port, redirect)) or [])
+    monkeypatch.setattr(cli, "stop_dns", lambda ag, proxies: rec.__setitem__("stop_dns", rec["stop_dns"] + 1))
+    assert cli.main(["run", *argv]) == 0
+    return agent, rec
+
+
+def test_g7_console_dns_only_with_flags(tmp_path, monkeypatch):
+    agent, rec = _console_main(monkeypatch, tmp_path, ["--no-lock"])
+    assert rec["start_dns"] == []  # không --dns/--dns-port → không bind cổng 53
+    assert agent.ipc.tray_pid == 999 and agent.ipc.trust_any_peer is False  # G2: PID = Popen.pid
+    assert rec["stop_dns"] == 1  # G4: luôn khôi phục trong finally (nếu cờ còn)
+
+    agent, rec = _console_main(monkeypatch, tmp_path, ["--no-lock", "--dns-port", "5353", "--no-tray"])
+    assert rec["start_dns"] == [(5353, False)]
+    assert agent.ipc.trust_any_peer is True  # --no-tray: nhận mọi peer
+
+    agent, rec = _console_main(monkeypatch, tmp_path, ["--no-lock", "--dns"])
+    assert rec["start_dns"] == [(53, True)]
+
+
+def test_g4_service_accepts_shutdown():
+    import threading
+    from types import SimpleNamespace
+    from ogk.agent.service import OGKAgentService
+
+    fake = SimpleNamespace(stop=threading.Event(), ReportServiceStatus=lambda s: None)
+    OGKAgentService.SvcShutdown(fake)
+    assert fake.stop.is_set()

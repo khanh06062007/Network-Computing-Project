@@ -25,7 +25,7 @@ from ogk.agent.store import LocalStore
 from ogk.agent.sync import ServerClient, Syncer
 from ogk.agent.wsclient import WsCommandClient, to_ws_url
 from ogk.common.policy import AppRule, Policy, default_policy_body
-from ogk.server.models import Event
+from ogk.server.models import Device, Event
 
 TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 T0 = datetime(2026, 11, 27, 3, 0, tzinfo=timezone.utc)
@@ -298,7 +298,9 @@ def test_integration_e_child_request_via_ipc_approved_by_parent(app, client, tmp
 
 
 def test_integration_f_missing_tray_heartbeat_pauses_enforcement(app, client, tmp_path):
-    """(f) Tray không heartbeat -> watchdog khởi chạy 3 lần -> tạm dừng áp luật (không khóa/kill, DNS allow)."""
+    """(f) Tray không heartbeat -> watchdog khởi chạy 3 lần -> tạm dừng áp luật (không khóa/kill, DNS cho qua)."""
+    from test_dnsproxy import _MockUpstreamResolver, _start_upstream, _stop_server
+
     game_exe = tmp_path / "blocked.exe"
     game_exe.write_bytes(b"game")
     procs = [{"pid": 500, "name": "blocked.exe", "exe": str(game_exe), "create_time": 1.0}]
@@ -314,22 +316,28 @@ def test_integration_f_missing_tray_heartbeat_pauses_enforcement(app, client, tm
     )
     agent, ipc, m = ctx["agent"], ctx["ipc"], ctx["mono"]
     launches = []
-    agent._watchdog_launch = lambda: launches.append(m[0]) or True
+    agent._watchdog_launch = lambda: launches.append(m[0]) or 1234
 
-    proxy = DnsProxy("127.0.0.1", 0, ("127.0.0.1", 53), agent.decide_dns, agent.on_dns_query)
+    up_port, up_udp, _ = _start_upstream(_MockUpstreamResolver())
+    proxy = DnsProxy("127.0.0.1", 0, ("127.0.0.1", up_port), agent.decide_dns, agent.on_dns_query)
     proxy.start()
+
+    def ask(name):
+        raw = DNSRecord.question(name, "A").send("127.0.0.1", proxy.port, timeout=3.0)
+        return str(DNSRecord.parse(raw).rr[0].rdata)
+
     try:
+        assert ask("facebook.com") == "0.0.0.0"  # đang áp luật: bị chặn
         # 3 lần không thấy tray heartbeat (cách nhau > 60s)
         for step_m in (61.0, 122.0, 183.0, 244.0):
             m[0] = step_m
             agent.tick()
 
         assert agent.paused is True
-        assert len(launches) == 3
+        assert len(launches) == 4  # G1: vẫn khởi chạy lại tray khi đã tạm dừng
 
-        # Trong lúc paused: DNS cho qua (upstream chết -> SERVFAIL thay vì 0.0.0.0 block, chứng tỏ decide_dns trả allow!)
-        dec = agent.decide_dns("facebook.com")
-        assert dec.action == "allow" and dec.reason == "safe"
+        # Trong lúc paused: proxy chuyển truy vấn lên upstream và trả IP thật
+        assert ask("facebook.com") == "93.184.216.34"
 
         locks_before = len(ctx["lock_calls"])
         kills_before = len(ctx["killed"])
@@ -337,5 +345,22 @@ def test_integration_f_missing_tray_heartbeat_pauses_enforcement(app, client, tm
         agent.tick()
         assert len(ctx["lock_calls"]) == locks_before
         assert len(ctx["killed"]) == kills_before
+
+        # G1: heartbeat gửi status "paused" lên server
+        agent.sync()
+        with app.state.sessionmaker() as db:
+            assert db.get(Device, ctx["device_id"]).last_status == "paused"
     finally:
         proxy.stop()
+        _stop_server(up_udp)
+
+
+def test_integration_g10_identity_from_server(app, client, tmp_path):
+    """G10: tên trẻ và email phụ huynh lấy từ GET /devices/me."""
+    ctx = _setup_agent_with_server(app, client, tmp_path)
+    agent = ctx["agent"]
+    agent.child_name = agent.parent_email = ""
+    agent.sync()
+    assert agent.child_name == "Bé Minh" and agent.parent_email == "ba@example.com"
+    assert ctx["store"].get("parent_email") == "ba@example.com"
+    assert ctx["ipc"].status()["child_name"] == "Bé Minh"

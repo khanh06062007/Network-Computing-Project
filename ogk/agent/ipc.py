@@ -12,6 +12,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import psutil
+
 log = logging.getLogger("ogk.agent.ipc")
 
 NOTICE_KINDS = frozenset({
@@ -61,6 +63,21 @@ def load_tray_token(data_dir: Path) -> str:
     if not token:
         raise ValueError("Token khay hệ thống bị rỗng")
     return token
+
+
+def peer_pid_of_port(peer_port: int, server_port: int) -> int | None:
+    """PID của tiến trình giữ đầu client của kết nối TCP loopback peer_port -> server_port."""
+    for c in psutil.net_connections(kind="tcp"):
+        if c.pid and c.laddr and c.raddr and c.laddr.port == peer_port and c.raddr.port == server_port:
+            return c.pid
+    return None
+
+
+def parent_pids(pid: int) -> list[int]:
+    try:
+        return [p.pid for p in psutil.Process(pid).parents()]
+    except psutil.Error:
+        return []
 
 
 class _RequestQueue:
@@ -133,6 +150,25 @@ class IpcState:
         self.report_provider: Callable[[], dict] | None = None
         self.audit_provider: Callable[[], list[dict]] | None = None
         self.status_provider: Callable[[], dict] | None = None
+        # G2: chỉ tray do agent khởi chạy (hoặc tiến trình con của nó) được báo idle/còn sống
+        self.tray_pid: int | None = None
+        self.trust_any_peer = False  # console --no-tray: chỉ để thử
+        self.on_spoof: Callable[[], None] | None = None
+        self.peer_pid: Callable[[int, int], int | None] = peer_pid_of_port
+        self.parent_pids: Callable[[int], list[int]] = parent_pids
+
+    def is_tray_peer(self, peer_port: int, server_port: int) -> bool:
+        if self.trust_any_peer:
+            return True
+        root = self.tray_pid
+        if not root:
+            return False
+        try:
+            pid = self.peer_pid(peer_port, server_port)
+        except Exception:
+            log.exception("Không tra được PID của peer IPC")
+            return False
+        return pid is not None and (pid == root or root in self.parent_pids(pid))
 
     def update_status(self, **kwargs) -> None:
         with self._lock:
@@ -265,6 +301,11 @@ def _make_handler(state: IpcState, token: str) -> type[BaseHTTPRequestHandler]:
                 idle = body.get("idle_sec")
                 if idle is not None and (isinstance(idle, bool) or not isinstance(idle, (int, float))):
                     self._send_json(422, {"error": "idle_sec không hợp lệ"})
+                    return
+                if not state.is_tray_peer(self.client_address[1], self.server.server_address[1]):
+                    if state.on_spoof is not None:
+                        state.on_spoof()
+                    self._send_json(200, {"ok": False})
                     return
                 state.tray_seen(float(idle) if idle is not None else None)
                 self._send_json(200, {"ok": True})

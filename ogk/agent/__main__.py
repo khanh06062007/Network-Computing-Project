@@ -1,6 +1,5 @@
 """CLI agent: `python -m ogk.agent enroll|run|status`."""
 import argparse
-import json
 import logging
 import shutil
 import subprocess
@@ -10,11 +9,9 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from ogk.agent import netconfig
 from ogk.agent.config import AgentSettings
-from ogk.agent.dnsproxy import DnsProxy
 from ogk.agent.ipc import IpcServer, ensure_tray_token
-from ogk.agent.runner import build_agent, open_store, server_client
+from ogk.agent.runner import build_agent, open_store, server_client, start_dns, stop_dns
 
 log = logging.getLogger("ogk.agent")
 
@@ -41,7 +38,7 @@ def main(argv=None) -> int:
     r = sub.add_parser("run", help="chạy agent ở chế độ console")
     r.add_argument("--no-lock", action="store_true", help="thử nghiệm: chỉ in thông báo, không khóa màn hình thật")
     r.add_argument("--dns", action="store_true", help="đổi DNS hệ thống về 127.0.0.1 / ::1 (cần quyền Admin)")
-    r.add_argument("--dns-port", type=int, default=53, help="cổng proxy DNS cục bộ (mặc định 53)")
+    r.add_argument("--dns-port", type=int, help="thử nghiệm: bật proxy DNS ở cổng này, không đổi DNS hệ thống")
     r.add_argument("--no-tray", action="store_true", help="không tự khởi chạy tray UI")
     sub.add_parser("status", help="xem trạng thái")
     a = ap.parse_args(argv)
@@ -82,49 +79,20 @@ def main(argv=None) -> int:
     ipc_srv.start()
 
     tray_proc = None if a.no_tray else _launch_tray()
+    if tray_proc is not None:
+        agent.ipc.tray_pid = tray_proc.pid  # G2: chỉ heartbeat từ tray này mới được tin
+    agent.ipc.trust_any_peer = a.no_tray  # chỉ để thử: không có tray nên nhận mọi peer
 
-    saved_dns: dict[str, list[str]] | None = None
-    upstream = ("1.1.1.1", 53)
-    try:
-        cur = netconfig.current_dns()
-        upstream = netconfig.upstream_from(cur)
-        if a.dns:
-            saved_dns = cur
-            agent.store.set("saved_dns", json.dumps(saved_dns, ensure_ascii=False))
-    except Exception as exc:
-        if a.dns:
-            ipc_srv.stop()
-            if tray_proc and tray_proc.poll() is None:
-                tray_proc.terminate()
-            raise RuntimeError(f"Không đọc được DNS hiện tại: {exc}") from exc
-
-    dns_v4: DnsProxy | None = DnsProxy("127.0.0.1", a.dns_port, upstream, agent.decide_dns, agent.on_dns_query)
-    dns_v6: DnsProxy | None = DnsProxy("::1", a.dns_port, upstream, agent.decide_dns, agent.on_dns_query)
-    try:
-        dns_v4.start()
-    except OSError as exc:
-        if a.dns or a.dns_port != 53:
-            if tray_proc and tray_proc.poll() is None:
-                tray_proc.terminate()
-            ipc_srv.stop()
-            raise
-        log.warning("Không bật được proxy DNS trên cổng %d: %s", a.dns_port, exc)
-        dns_v4 = None
-
-    if dns_v4 is not None:
+    proxies = []
+    if a.dns or a.dns_port is not None:  # không yêu cầu DNS → không bind cổng 53
         try:
-            dns_v6.start()
-        except OSError as exc:
-            log.warning("Không bật được proxy DNS IPv6 trên cổng %d: %s", a.dns_port, exc)
-            dns_v6 = None
-    else:
-        dns_v6 = None
-
-    dns_changed = False
-    if a.dns:
-        saved_dns = netconfig.point_dns_to_localhost()
-        agent.store.set("saved_dns", json.dumps(saved_dns, ensure_ascii=False))
-        dns_changed = True
+            proxies = start_dns(agent, a.dns_port or 53, redirect=a.dns)
+        except Exception:
+            ipc_srv.stop()
+            if tray_proc is not None and tray_proc.poll() is None:
+                tray_proc.terminate()
+            stop_dns(agent, [])
+            raise
 
     def report():
         while not stop.wait(10):
@@ -140,15 +108,7 @@ def main(argv=None) -> int:
         stop.set()
     finally:
         stop.set()
-        if dns_changed and saved_dns is not None:
-            try:
-                netconfig.restore_dns(saved_dns)
-            except Exception:
-                log.exception("Khôi phục DNS lỗi")
-        if dns_v6 is not None:
-            dns_v6.stop()
-        if dns_v4 is not None:
-            dns_v4.stop()
+        stop_dns(agent, proxies)  # khôi phục DNS gốc nếu cờ dns_redirected còn
         ipc_srv.stop()
         if tray_proc is not None and tray_proc.poll() is None:
             tray_proc.terminate()

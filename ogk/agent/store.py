@@ -70,8 +70,12 @@ class LocalStore:
         if ids:
             self._q(f"DELETE FROM events WHERE event_id IN ({','.join('?' * len(ids))})", ids)
 
-    def wipe(self) -> None:
-        """Xóa dữ liệu sử dụng của trẻ (giữ token ghép đôi)."""
-        self._q("DELETE FROM usage")
+    def wipe(self, keep_day: str | None = None) -> None:
+        """Xóa dữ liệu sử dụng của trẻ (giữ token ghép đôi).
+
+        keep_day: giữ bộ đếm quota/nhóm của ngày này — đó là dữ liệu áp luật, xóa sẽ cho trẻ thêm giờ.
+        """
+        self._q("DELETE FROM usage WHERE ? IS NULL OR day < ?", (keep_day, keep_day))
         self._q("DELETE FROM events")
-        self._q("DELETE FROM kv WHERE key LIKE 'cat:%'")
+        self._q("DELETE FROM kv WHERE key LIKE 'cat:%' AND (? IS NULL OR substr(key, 5, 10) < ?)",
+                (keep_day, keep_day))

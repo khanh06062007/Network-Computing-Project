@@ -104,32 +104,31 @@ def lock_workstation() -> None:
         token.Close()
 
 
-def launch_in_user_session(cmdline: str) -> bool:
-    """Khởi chạy tiến trình trong phiên người dùng đang hoạt động (hỗ trợ từ session 0)."""
+def launch_in_user_session(cmdline: str) -> int | None:
+    """Khởi chạy tiến trình trong phiên người dùng đang hoạt động (hỗ trợ từ session 0). Trả PID hoặc None."""
     try:
         if not _in_session_zero():
-            subprocess.Popen(cmdline, shell=False)
-            return True
+            return subprocess.Popen(cmdline, shell=False).pid
         sid = _console_session()
         if sid == _NO_SESSION:
-            return False
+            return None
         token = win32ts.WTSQueryUserToken(sid)
         try:
             env = win32profile.CreateEnvironmentBlock(token, False)
             si = win32process.STARTUPINFO()
             si.lpDesktop = "winsta0\\default"
-            hproc, hthread, _, _ = win32process.CreateProcessAsUser(
+            hproc, hthread, pid, _ = win32process.CreateProcessAsUser(
                 token, None, cmdline, None, None, False,
                 win32con.CREATE_NO_WINDOW | win32con.CREATE_UNICODE_ENVIRONMENT, env, None, si,
             )
             hproc.Close()
             hthread.Close()
-            return True
+            return pid
         finally:
             token.Close()
     except Exception:
         log.exception("Không khởi chạy được tiến trình trong phiên người dùng: %s", cmdline)
-        return False
+        return None
 
 
 def machine_fingerprint() -> str:
