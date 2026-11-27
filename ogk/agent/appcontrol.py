@@ -59,6 +59,9 @@ class AppDecision:
     category: str | None = None
 
 
+AgentDirs = str | Path | Iterable[str | Path] | None
+
+
 def _in_dir(exe_path: str | Path, root: str | Path) -> bool:
     if not root:
         return False
@@ -67,7 +70,15 @@ def _in_dir(exe_path: str | Path, root: str | Path) -> bool:
     return exe_abs.startswith(root_abs)
 
 
-def _is_protected(norm_name: str, exe_path: str | None, agent_dir: str | Path | None) -> bool:
+def _iter_agent_dirs(agent_dir: AgentDirs) -> Iterable[str | Path]:
+    if agent_dir is None:
+        return ()
+    if isinstance(agent_dir, (str, os.PathLike)):
+        return (agent_dir,)
+    return agent_dir
+
+
+def _is_protected(norm_name: str, exe_path: str | None, agent_dir: AgentDirs = None) -> bool:
     if norm_name not in PROTECTED_PROCESSES or not exe_path:
         return False
     sys_root = os.environ.get("SystemRoot", r"C:\Windows")
@@ -79,7 +90,7 @@ def _is_protected(norm_name: str, exe_path: str | None, agent_dir: str | Path | 
     explorer_abs = os.path.normcase(os.path.abspath(os.path.join(sys_root, "explorer.exe")))
     if exe_abs == explorer_abs:
         return True
-    return agent_dir is not None and _in_dir(exe_path, agent_dir)
+    return any(_in_dir(exe_path, d) for d in _iter_agent_dirs(agent_dir))
 
 
 def decide_app(
@@ -89,22 +100,21 @@ def decide_app(
     exhausted: set[str],
     exe_path: str | None = None,
     *,
-    agent_dir: str | Path | None = None,
+    agent_dir: AgentDirs = None,
 ) -> AppDecision:
-    """Quyết định cho phép hay chặn tiến trình dựa trên luật SHA-256, vị trí bảo vệ, luật tên và ngân sách nhóm."""
+    """Quyết định cho phép hay chặn tiến trình theo thứ tự: vị trí bảo vệ, SHA-256, tên và ngân sách nhóm."""
     if exe_path is None and ("\\" in name or "/" in name):
         exe_path = name
 
     norm_name = Path(name).name.lower()
-    norm_sha = sha256.lower() if sha256 else None
+    if _is_protected(norm_name, exe_path, agent_dir):
+        return AppDecision("allow", "protected", None)
 
+    norm_sha = sha256.lower() if sha256 else None
     rule = None
     if norm_sha:
         rule = next((r for r in policy.app_rules if r.sha256 and r.sha256.lower() == norm_sha), None)
-
     if rule is None:
-        if _is_protected(norm_name, exe_path, agent_dir):
-            return AppDecision("allow", "protected", None)
         rule = next((r for r in policy.app_rules if r.name.lower() == norm_name), None)
 
     if rule is None:
@@ -173,7 +183,7 @@ class AppController:
         session_of: Callable[[int], int] = _default_session_of,
         kill: Callable[[int], None] = _default_kill,
         mono: Callable[[], float] = time.monotonic,
-        agent_dir: str | Path | None = None,
+        agent_dir: AgentDirs = None,
     ) -> None:
         self._policy = policy
         self._exhausted = exhausted

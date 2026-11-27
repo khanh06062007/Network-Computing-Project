@@ -453,6 +453,7 @@ def test_b4_real_system32_protected_even_with_name_rule_but_sha256_beats_protect
     bad_hash = "e" * 64
     p = make_policy(app_rules=[
         AppRule(name="svchost.exe", action="block", category="games"),
+        AppRule(name="explorer.exe", action="block", category="games"),
         AppRule(name="evil.exe", sha256=bad_hash, action="block", category="games"),
     ])
     assert decide_app("svchost.exe", "1" * 64, p, set(), exe_path=r"C:\Windows\System32\svchost.exe") == AppDecision(
@@ -461,9 +462,15 @@ def test_b4_real_system32_protected_even_with_name_rule_but_sha256_beats_protect
     assert decide_app("svchost.exe", None, p, set(), exe_path=r"C:\Windows\SysWOW64\svchost.exe") == AppDecision(
         "allow", "protected", None
     )
-    # Luật sha256 xét trước _is_protected
+    # B5: _is_protected kiểm trước cả luật sha256
     assert decide_app("svchost.exe", bad_hash, p, set(), exe_path=r"C:\Windows\System32\svchost.exe") == AppDecision(
-        "block", "parent_rule", "games"
+        "allow", "protected", None
+    )
+    assert decide_app("svchost.exe", bad_hash, p, set(), exe_path=r"C:\Windows\SysWOW64\svchost.exe") == AppDecision(
+        "allow", "protected", None
+    )
+    assert decide_app("explorer.exe", bad_hash, p, set(), exe_path=r"C:\Windows\explorer.exe") == AppDecision(
+        "allow", "protected", None
     )
 
 
@@ -477,3 +484,76 @@ def test_b4_explorer_exact_path_protected_and_temp_explorer_blocked(monkeypatch)
     assert decide_app("explorer.exe", None, p, set(), exe_path=r"C:\Windows\Temp\explorer.exe") == AppDecision(
         "block", "parent_rule", "games"
     )
+
+
+def test_b5_renamed_copy_outside_protected_still_blocked_and_multi_agent_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("SystemRoot", r"C:\Windows")
+    bad_hash = "e" * 64
+    p = make_policy(app_rules=[
+        AppRule(name="python.exe", action="allow", category="education"),
+        AppRule(name="pythonw.exe", action="block", category="games"),
+        AppRule(name="evil.exe", sha256=bad_hash, action="block", category="games"),
+    ])
+
+    # Bản sao đổi tên ngoài vùng bảo vệ vẫn bị chặn (sha256 xét trước luật tên)
+    assert decide_app(
+        "svchost.exe", bad_hash, p, set(), exe_path=r"C:\Windows\Temp\svchost.exe"
+    ) == AppDecision("block", "parent_rule", "games")
+    assert decide_app(
+        "python.exe", bad_hash, p, set(), exe_path=r"D:\Games\python.exe"
+    ) == AppDecision("block", "parent_rule", "games")
+
+    # agent_dir dạng tuple bảo vệ cả venv_dir và base_dir kể cả khi khớp sha256 block
+    venv_dir = tmp_path / "venv" / "Scripts"
+    base_dir = tmp_path / "python_base"
+    agent_dirs = (venv_dir, base_dir)
+    assert decide_app(
+        "python.exe", bad_hash, p, set(), exe_path=str(venv_dir / "python.exe"), agent_dir=agent_dirs
+    ) == AppDecision("allow", "protected", None)
+    assert decide_app(
+        "pythonw.exe", bad_hash, p, set(), exe_path=str(base_dir / "pythonw.exe"), agent_dir=agent_dirs
+    ) == AppDecision("allow", "protected", None)
+    assert decide_app(
+        "python.exe", bad_hash, p, set(), exe_path=r"D:\Games\python.exe", agent_dir=agent_dirs
+    ) == AppDecision("block", "parent_rule", "games")
+
+    # AppController truyền tuple agent_dir xuống decide_app
+    venv_dir.mkdir(parents=True)
+    base_dir.mkdir(parents=True)
+    games_dir = tmp_path / "games"
+    games_dir.mkdir()
+    venv_py = venv_dir / "python.exe"
+    base_pyw = base_dir / "pythonw.exe"
+    fake_py = games_dir / "python.exe"
+    venv_py.write_bytes(b"venv-python")
+    base_pyw.write_bytes(b"base-pythonw")
+    fake_py.write_bytes(b"evil-game")
+    evil_hash = sha256_file(fake_py)
+    p2 = make_policy(app_rules=[
+        AppRule(name="evil.exe", sha256=evil_hash, action="block", category="games"),
+        AppRule(name="python.exe", action="block", category="games"),
+        AppRule(name="pythonw.exe", action="block", category="games"),
+    ])
+    killed, events, blocks = [], [], []
+    ctrl = AppController(
+        lambda: p2,
+        set,
+        lambda t, s, d: events.append((t, s, d)),
+        lambda n, dec: blocks.append((n, dec)),
+        list_procs=lambda: [
+            {"pid": 10, "name": "python.exe", "exe": str(venv_py), "create_time": 1.0},
+            {"pid": 11, "name": "pythonw.exe", "exe": str(base_pyw), "create_time": 2.0},
+            {"pid": 12, "name": "python.exe", "exe": str(fake_py), "create_time": 3.0},
+        ],
+        session_of=lambda pid: 1,
+        kill=killed.append,
+        agent_dir=agent_dirs,
+    )
+    assert ctrl.scan() == set()
+    assert killed == [12]
+    assert events == [
+        ("app_start", "python.exe", 0),
+        ("app_start", "pythonw.exe", 0),
+        ("blocked_app", "python.exe", 0),
+    ]
+    assert blocks == [("python.exe", AppDecision("block", "parent_rule", "games"))]

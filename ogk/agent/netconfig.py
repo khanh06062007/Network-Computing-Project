@@ -47,13 +47,14 @@ def _guid_candidates(raw_guid: str) -> list[str]:
     return list(dict.fromkeys([braced, braced.upper(), braced.lower(), g]))
 
 
-def _read_static_nameservers(reg, base_path: str, guid: str) -> list[str]:
+def _read_nameservers(reg, base_path: str, guid: str, value_name: str) -> list[str]:
+    """Đọc và lọc danh sách IP DNS hợp lệ từ giá trị registry của một interface."""
     for cand in _guid_candidates(guid):
         subkey = f"{base_path}\\{cand}"
         try:
             with reg.OpenKey(reg.HKEY_LOCAL_MACHINE, subkey) as key:
                 try:
-                    raw_val, _ = reg.QueryValueEx(key, "NameServer")
+                    raw_val, _ = reg.QueryValueEx(key, value_name)
                 except (FileNotFoundError, OSError):
                     return []
         except (FileNotFoundError, OSError):
@@ -70,8 +71,8 @@ def _read_static_nameservers(reg, base_path: str, guid: str) -> list[str]:
     return []
 
 
-def current_dns(run=subprocess.run, *, reg=winreg) -> dict[str, list[str]]:
-    """Đọc DNS tĩnh hiện tại của từng adapter (PowerShell lấy adapter, registry đọc NameServer)."""
+def _list_adapters(run=subprocess.run) -> list[tuple[str, str]]:
+    """Lấy danh sách (tên adapter, InterfaceGuid) qua PowerShell UTF-8."""
     res = run(_PS_GET_DNS_CMD, capture_output=True, text=True, encoding="utf-8", check=False)
     stdout = (res.stdout or "").strip()
     if res.returncode != 0 or not stdout or stdout.lower() == "null":
@@ -86,7 +87,7 @@ def current_dns(run=subprocess.run, *, reg=winreg) -> dict[str, list[str]]:
     if not isinstance(rows, list):
         raise RuntimeError("Định dạng danh sách adapter không hợp lệ")
 
-    result: dict[str, list[str]] = {}
+    adapters: list[tuple[str, str]] = []
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -94,25 +95,63 @@ def current_dns(run=subprocess.run, *, reg=winreg) -> dict[str, list[str]]:
         guid = str(row.get("InterfaceGuid") or "").strip()
         if not name or not guid or any(skip in name.lower() for skip in _SKIP_ADAPTERS):
             continue
+        adapters.append((name, guid))
+
+    if not adapters:
+        raise RuntimeError("Không tìm thấy adapter mạng nào")
+    return adapters
+
+
+def _read_adapter_dns(value_name: str, run=subprocess.run, *, reg=winreg) -> dict[str, list[str]]:
+    result: dict[str, list[str]] = {}
+    for name, guid in _list_adapters(run=run):
         bucket = result.setdefault(name, [])
         for base_path in _TCPIP_IFACE_PATHS:
-            for ip_str in _read_static_nameservers(reg, base_path, guid):
+            for ip_str in _read_nameservers(reg, base_path, guid, value_name):
                 if ip_str not in bucket:
                     bucket.append(ip_str)
-
-    if not result:
-        raise RuntimeError("Không tìm thấy adapter mạng nào")
     return result
 
 
-def upstream_from(saved: dict[str, list[str]]) -> tuple[str, int]:
-    """Chọn DNS upstream đầu tiên hợp lệ từ saved (ưu tiên IPv4, mặc định 1.1.1.1)."""
-    for family in (4, 6):
-        for ips in saved.values():
-            for raw in ips:
-                ip = _parse_usable_ip(str(raw))
-                if ip is not None and ip.version == family:
-                    return str(ip), 53
+def current_dns(run=subprocess.run, *, reg=winreg) -> dict[str, list[str]]:
+    """Đọc DNS tĩnh hiện tại của từng adapter (PowerShell lấy adapter, registry đọc NameServer)."""
+    return _read_adapter_dns("NameServer", run=run, reg=reg)
+
+
+def current_dhcp_dns(run=subprocess.run, *, reg=winreg) -> dict[str, list[str]]:
+    """Đọc DNS do DHCP cấp hiện tại của từng adapter từ giá trị DhcpNameServer."""
+    return _read_adapter_dns("DhcpNameServer", run=run, reg=reg)
+
+
+def _first_ip(source: dict[str, list[str]] | None, family: int) -> str | None:
+    if not source:
+        return None
+    for ips in source.values():
+        for raw in ips:
+            ip = _parse_usable_ip(str(raw))
+            if ip is not None and ip.version == family:
+                return str(ip)
+    return None
+
+
+def upstream_from(
+    saved: dict[str, list[str]],
+    dhcp: dict[str, list[str]] | None = None,
+    *,
+    run=None,
+    reg=None,
+) -> tuple[str, int]:
+    """Chọn DNS upstream hợp lệ: static IPv4 > DHCP IPv4 > static IPv6 > DHCP IPv6 > 1.1.1.1."""
+    if dhcp is None and (run is not None or reg is not None):
+        try:
+            dhcp = current_dhcp_dns(run=run or subprocess.run, reg=reg or winreg)
+        except Exception:
+            dhcp = {}
+
+    for source, family in ((saved, 4), (dhcp, 4), (saved, 6), (dhcp, 6)):
+        ip = _first_ip(source, family)
+        if ip is not None:
+            return ip, 53
     return "1.1.1.1", 53
 
 
@@ -169,6 +208,7 @@ def set_browser_doh_policy(enabled: bool, *, reg=winreg) -> None:
         (r"SOFTWARE\Policies\Google\Chrome", "DnsOverHttpsMode", reg.REG_SZ, "off"),
         (r"SOFTWARE\Policies\Microsoft\Edge", "DnsOverHttpsMode", reg.REG_SZ, "off"),
         (r"SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS", "Enabled", reg.REG_DWORD, 0),
+        (r"SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS", "Locked", reg.REG_DWORD, 1),
     )
     for subkey, val_name, val_type, val_data in policies:
         if enabled:

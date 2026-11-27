@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from ogk.agent.netconfig import (
+    current_dhcp_dns,
     current_dns,
     point_dns_to_localhost,
     restore_dns,
@@ -74,7 +75,15 @@ class _FakeReg:
         del bucket[name]
 
 
-def _seed_iface_dns(reg: _FakeReg, guid: str, v4: str | None = None, v6: str | None = None, *, dhcp_v4: str | None = None) -> None:
+def _seed_iface_dns(
+    reg: _FakeReg,
+    guid: str,
+    v4: str | None = None,
+    v6: str | None = None,
+    *,
+    dhcp_v4: str | None = None,
+    dhcp_v6: str | None = None,
+) -> None:
     if v4 is not None or dhcp_v4 is not None:
         v4_key = rf"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{guid}"
         bucket = reg.data.setdefault(v4_key, {})
@@ -82,9 +91,13 @@ def _seed_iface_dns(reg: _FakeReg, guid: str, v4: str | None = None, v6: str | N
             bucket["NameServer"] = (reg.REG_SZ, v4)
         if dhcp_v4 is not None:
             bucket["DhcpNameServer"] = (reg.REG_SZ, dhcp_v4)
-    if v6 is not None:
+    if v6 is not None or dhcp_v6 is not None:
         v6_key = rf"SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\{guid}"
-        reg.data.setdefault(v6_key, {})["NameServer"] = (reg.REG_SZ, v6)
+        bucket = reg.data.setdefault(v6_key, {})
+        if v6 is not None:
+            bucket["NameServer"] = (reg.REG_SZ, v6)
+        if dhcp_v6 is not None:
+            bucket["DhcpNameServer"] = (reg.REG_SZ, dhcp_v6)
 
 
 def test_current_dns_parses_and_skips_loopback():
@@ -280,3 +293,59 @@ def test_a8_vietnamese_adapter_name_and_utf8_encoding():
     assert cmd[-1].startswith("[Console]::OutputEncoding=[Text.Encoding]::UTF8;")
     assert "Get-NetAdapter" in cmd[-1]
     assert kw.get("encoding") == "utf-8"
+
+
+def test_a9_upstream_from_uses_dhcp_ipv4_while_saved_stays_empty():
+    reg = _FakeReg()
+    _seed_iface_dns(
+        reg,
+        _GUID_WIFI,
+        v4="",
+        dhcp_v4="127.0.0.1 192.168.1.1 8.8.8.8",
+        dhcp_v6="::1 fe80::1%3 fec0:0:0:ffff::1 2001:4860:4860::8888",
+    )
+    payload = json.dumps([{"Name": "Wi-Fi", "InterfaceGuid": _GUID_WIFI}])
+    seen: list[tuple[list[str], dict]] = []
+
+    def fake_run(cmd, **kw):
+        seen.append((cmd, kw))
+        return SimpleNamespace(stdout=payload, returncode=0)
+
+    saved = current_dns(run=fake_run, reg=reg)
+    assert saved == {"Wi-Fi": []}
+
+    dhcp = current_dhcp_dns(run=fake_run, reg=reg)
+    assert dhcp == {"Wi-Fi": ["192.168.1.1", "8.8.8.8", "2001:4860:4860::8888"]}
+    assert seen[-1][0][-1].startswith("[Console]::OutputEncoding=[Text.Encoding]::UTF8;")
+    assert seen[-1][1].get("encoding") == "utf-8"
+
+    # DHCP IPv4 được chọn cả khi truyền dhcp tường minh lẫn qua run/reg
+    assert upstream_from(saved, dhcp) == ("192.168.1.1", 53)
+    assert upstream_from(saved, run=fake_run, reg=reg) == ("192.168.1.1", 53)
+
+    # Thứ tự ưu tiên: static IPv4 > DHCP IPv4 > static IPv6 > DHCP IPv6 > fallback
+    assert upstream_from({"Wi-Fi": ["9.9.9.9"]}, {"Wi-Fi": ["192.168.1.1"]}) == ("9.9.9.9", 53)
+    assert upstream_from({"Wi-Fi": ["2001:4860:4860::8844"]}, {"Wi-Fi": ["192.168.1.1"]}) == ("192.168.1.1", 53)
+    assert upstream_from({"Wi-Fi": ["2001:4860:4860::8844"]}, {"Wi-Fi": ["2001:4860:4860::8888"]}) == ("2001:4860:4860::8844", 53)
+    assert upstream_from({"Wi-Fi": []}, {"Wi-Fi": ["127.0.0.1", "fe80::1", "2001:4860:4860::8888"]}) == ("2001:4860:4860::8888", 53)
+    assert upstream_from({"Wi-Fi": []}, {"Wi-Fi": ["127.0.0.1", "::1"]}) == ("1.1.1.1", 53)
+
+    # Lỗi đọc DHCP trong upstream_from fallback an toàn về 1.1.1.1
+    assert upstream_from(
+        {"Wi-Fi": []},
+        run=lambda cmd, **kw: SimpleNamespace(stdout="", returncode=1),
+        reg=reg,
+    ) == ("1.1.1.1", 53)
+
+
+def test_a10_firefox_doh_policy_sets_and_deletes_locked():
+    reg = _FakeReg()
+    ff_key = r"SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS"
+
+    set_browser_doh_policy(True, reg=reg)
+    assert reg.data[ff_key]["Enabled"] == (reg.REG_DWORD, 0)
+    assert reg.data[ff_key]["Locked"] == (reg.REG_DWORD, 1)
+
+    set_browser_doh_policy(False, reg=reg)
+    assert "Enabled" not in reg.data[ff_key]
+    assert "Locked" not in reg.data[ff_key]
