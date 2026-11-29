@@ -4,7 +4,7 @@
 
 Đồ án môn Mạng máy tính: agent Windows (đếm giờ, chặn ứng dụng, lọc DNS) + server FastAPI + dashboard phụ huynh. Trẻ luôn biết mình đang được hỗ trợ, xem được cùng báo cáo và nhật ký thay đổi luật như phụ huynh. Đề bài: [docs/spec.md](docs/spec.md) · Lộ trình: [docs/superpowers/plans/2026-11-25-00-roadmap.md](docs/superpowers/plans/2026-11-25-00-roadmap.md).
 
-**Trạng thái:** đủ các phần của đề (server, agent, lọc DNS, chặn ứng dụng, tray, dashboard, TLS + ghim chứng chỉ, AES-GCM, DPAPI). Thử nhanh: `dist\OGK\OGK.exe demo` — xem [packaging/README-TEST.md](packaging/README-TEST.md). Đối chiếu tiêu chí: [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md).
+**Trạng thái:** đủ các phần của đề (server, agent, lọc DNS, chặn ứng dụng, tray, dashboard, TLS + ghim chứng chỉ, AES-GCM, DPAPI). Thử nhanh: `dist\OGK\OGK.exe demo` — xem [packaging/README-TEST.md](packaging/README-TEST.md). Đối chiếu tiêu chí: [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md). **Hướng dẫn sử dụng có hình ảnh: [docs/HUONG-DAN.md](docs/HUONG-DAN.md).**
 
 ## Cài đặt (Windows, CPython 3.11)
 
