@@ -252,7 +252,7 @@ Chạy `OGK.exe demo --reset`, mở dashboard, rồi làm theo thứ tự (mỗi
 
 ## 7. Triển khai thật
 
-Phần này khóa màn hình thật, tắt ứng dụng thật và đổi DNS của máy — **nên làm trên máy ảo**. Tài khoản Windows của trẻ phải là **Standard User**.
+Phần này khóa màn hình thật, tắt ứng dụng thật và đổi DNS của máy — **nên làm trên máy ảo**. **Hướng dẫn test từng bước trên máy ảo, kèm danh sách 37 bước kiểm tra: [TEST-MAY-TRE.md](TEST-MAY-TRE.md).** Tài khoản Windows của trẻ phải là **Standard User**.
 
 ### 7.1. Máy chủ (có TLS)
 
