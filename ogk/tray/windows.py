@@ -8,15 +8,18 @@ from tkinter import messagebox, ttk
 from ogk.tray.app import format_block_details, format_rule_log, format_today_summary
 
 # Bảng màu đồng bộ với dashboard web
-BG = "#f4f3ee"
+BG = "#f5f7f6"
 SURFACE = "#ffffff"
-INK = "#17212b"
-MUTED = "#66707b"
-LINE = "#e6e2d9"
-BRAND = "#1f6f5c"
-BRAND_DARK = "#14513f"
-WARN = "#b86a14"
-DANGER = "#b4412f"
+SURFACE_ALT = "#f8faf9"
+INK = "#0f172a"
+MUTED = "#64748b"
+LINE = "#e2e8f0"
+BORDER = "#cbd5e1"
+BRAND = "#0f766e"
+BRAND_DARK = "#115e59"
+ACCENT = "#10b981"
+WARN = "#d97706"
+DANGER = "#dc2626"
 FONT = "Segoe UI"
 
 
@@ -27,18 +30,18 @@ def _apply_style(root: tk.Tk) -> None:
     st.configure("TFrame", background=BG)
     st.configure("Card.TFrame", background=SURFACE)
     st.configure("TLabel", background=BG, foreground=INK)
-    st.configure("Card.TLabel", background=SURFACE)
+    st.configure("Card.TLabel", background=SURFACE, foreground=INK)
     st.configure("Muted.TLabel", background=SURFACE, foreground=MUTED, font=(FONT, 8, "bold"))
-    st.configure("Big.TLabel", background=SURFACE, font=(FONT, 14, "bold"))
-    st.configure("TButton", background=SURFACE, foreground=INK, bordercolor="#d6d1c5",
-                 lightcolor=SURFACE, darkcolor=SURFACE, padding=(14, 7), font=(FONT, 10, "bold"))
-    st.map("TButton", background=[("active", "#faf9f5")])
+    st.configure("Big.TLabel", background=SURFACE, foreground=INK, font=(FONT, 14, "bold"))
+    st.configure("TButton", background=SURFACE, foreground=INK, bordercolor=BORDER,
+                 lightcolor=SURFACE, darkcolor=SURFACE, padding=(14, 8), font=(FONT, 10, "bold"))
+    st.map("TButton", background=[("active", SURFACE_ALT)])
     st.configure("Primary.TButton", background=BRAND, foreground="#ffffff", bordercolor=BRAND,
                  lightcolor=BRAND, darkcolor=BRAND)
     st.map("Primary.TButton", background=[("active", BRAND_DARK)])
-    st.configure("TEntry", fieldbackground=SURFACE, bordercolor="#d6d1c5", padding=6)
-    st.configure("Horizontal.TProgressbar", troughcolor="#ebe8e0", background="#2e8b6e",
-                 bordercolor="#ebe8e0", lightcolor="#2e8b6e", darkcolor="#2e8b6e", thickness=12)
+    st.configure("TEntry", fieldbackground=SURFACE, bordercolor=BORDER, padding=7)
+    st.configure("Horizontal.TProgressbar", troughcolor=LINE, background=ACCENT,
+                 bordercolor=LINE, lightcolor=ACCENT, darkcolor=ACCENT, thickness=12)
 
 
 class TrayWindows:
@@ -124,29 +127,34 @@ class TrayWindows:
         root.mainloop()
         root.destroy()
 
-    def _make_top(self, title: str, width: int = 440, height: int = 300) -> tk.Toplevel:
+    def _make_top(self, title: str, width: int = 460, height: int = 310) -> tk.Toplevel:
         win = tk.Toplevel(self._root)
         win.title(title)
         win.minsize(width, height)  # tự giãn theo nội dung khi màn hình phóng to
         win.configure(bg=BG)
         win.attributes("-topmost", True)
+        win.update_idletasks()
+        sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+        x = max(0, (sw - width) // 2)
+        y = max(0, (sh - height) // 2)
+        win.geometry(f"+{x}+{y}")  # chỉ đặt vị trí; kích thước tự giãn (đặt cứng sẽ cắt chữ khi phóng to)
         return win
 
     @staticmethod
     def _header(win: tk.Toplevel, text: str, color: str = BRAND, sub: str = "") -> None:
         """Dải tiêu đề màu ở đầu cửa sổ."""
-        band = tk.Frame(win, bg=color, padx=18, pady=12)
+        band = tk.Frame(win, bg=color, padx=20, pady=14)
         band.pack(fill="x")
         tk.Label(band, text=text, bg=color, fg="#ffffff", font=(FONT, 13, "bold"), anchor="w").pack(fill="x")
         if sub:
-            tk.Label(band, text=sub, bg=color, fg="#eef5f1", font=(FONT, 9), anchor="w").pack(fill="x")
+            tk.Label(band, text=sub, bg=color, fg="#d1fae5", font=(FONT, 9), anchor="w").pack(fill="x", pady=(2, 0))
 
     @staticmethod
     def _card(win: tk.Toplevel) -> ttk.Frame:
         """Khung nội dung nền trắng, viền mảnh."""
         outer = tk.Frame(win, bg=LINE, padx=1, pady=1)
-        outer.pack(fill="both", expand=True, padx=14, pady=(12, 0))
-        inner = ttk.Frame(outer, style="Card.TFrame", padding=14)
+        outer.pack(fill="both", expand=True, padx=16, pady=(14, 0))
+        inner = ttk.Frame(outer, style="Card.TFrame", padding=16)
         inner.pack(fill="both", expand=True)
         return inner
 

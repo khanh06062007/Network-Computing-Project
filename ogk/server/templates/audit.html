@@ -1,10 +1,12 @@
 {% extends "base.html" %}
+{% from "partials/illustrations.html" import art %}
 {% block title %}Nhật ký thay đổi: {{ child.name }} — OGK{% endblock %}
 {% block content %}
 {% set head_title = "Nhật ký thay đổi luật" if is_child_view else "Nhật ký kiểm toán: " ~ child.name %}
 {% include "partials/child_head.html" %}
 
-<div class="card">
+{% set actor_names = {'parent': 'Phụ huynh', 'device': 'Thiết bị', 'child-view': 'Trẻ xem', 'system': 'Hệ thống'} %}
+<div class="card card-glow">
   {% if rows %}
     <div class="table-wrap">
       <table>
@@ -20,12 +22,17 @@
         <tbody>
           {% for a in rows %}
             <tr>
-              <td class="num" style="white-space:nowrap;">{{ a.ts | vn_time }}</td>
-              <td>{{ a.actor }}</td>
+              <td class="num" style="white-space:nowrap;">
+                <span style="display:inline-flex;align-items:center;gap:8px;">
+                  <span class="side-dot {% if 'lock' in a.action or 'revoked' in a.action or 'deleted' in a.action %}paused{% else %}online{% endif %}" style="animation:none;"></span>
+                  {{ a.ts | vn_time }}
+                </span>
+              </td>
+              <td><span class="badge badge-muted badge-plain">{{ actor_names.get(a.actor, a.actor) }}</span></td>
               <td><strong>{{ action_labels.get(a.action, a.action) }}</strong></td>
-              {% if not is_child_view %}<td class="num muted">{{ a.ip }}</td>{% endif %}
+              {% if not is_child_view %}<td class="num muted">{{ a.ip or '—' }}</td>{% endif %}
               <td class="muted" style="word-break:break-word;max-width:360px;">
-                {% if a.new_json %}<code>{{ a.new_json[:220] }}{% if a.new_json|length > 220 %}…{% endif %}</code>{% endif %}
+                {% if a.new_json %}<code>{{ a.new_json[:220] }}{% if a.new_json|length > 220 %}…{% endif %}</code>{% else %}—{% endif %}
               </td>
             </tr>
           {% endfor %}
@@ -33,12 +40,16 @@
       </table>
     </div>
     {% if next_before %}
-      <div style="margin-top:14px;">
+      <div style="margin-top:16px;">
         <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}/audit?limit={{ limit }}&before_id={{ next_before }}">Xem các mục cũ hơn →</a>
       </div>
     {% endif %}
   {% else %}
-    <div class="empty"><strong>Chưa có nhật ký nào.</strong>Mỗi lần đổi luật, khóa/mở máy hay duyệt yêu cầu đều được ghi lại ở đây.</div>
+    <div class="empty">
+      {{ art("empty_audit") }}
+      <strong>Chưa có nhật ký nào.</strong>
+      Mỗi lần đổi luật, khóa/mở máy hay duyệt yêu cầu đều được ghi lại ở đây.
+    </div>
   {% endif %}
 </div>
 {% endblock %}

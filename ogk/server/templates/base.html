@@ -1,250 +1,171 @@
+{% from "partials/icons.html" import icon %}
 <!doctype html>
 <html lang="vi">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#16302a">
+  <meta name="theme-color" content="#081e1c">
   <title>{% block title %}OGK — Bảo vệ trẻ em{% endblock %}</title>
+  <script>
+    (function(){try{if(localStorage.getItem("ogk_theme")==="dark")document.documentElement.setAttribute("data-theme","dark");}catch(e){}})();
+  </script>
+  <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx.min.js"></script>
-  <style>
-    :root {
-      --bg: #f4f3ee; --surface: #ffffff; --surface-2: #faf9f5; --ink: #17212b; --ink-2: #39444f;
-      --muted: #66707b; --line: #e6e2d9; --line-2: #d6d1c5;
-      --brand: #1f6f5c; --brand-ink: #14513f; --brand-2: #2e8b6e; --brand-soft: #e3f0ea; --night: #16302a;
-      --danger: #b4412f; --danger-ink: #8c2d1f; --danger-soft: #fbece8; --danger-line: #f1c9c0;
-      --warn: #b86a14; --warn-ink: #7d4508; --warn-soft: #fcf1df; --warn-line: #efd3a6;
-      --ok-ink: #1c6840; --ok-soft: #e2f2e7; --ok-line: #b9dfc6;
-      --radius: 14px; --radius-sm: 9px;
-      --shadow: 0 1px 2px rgba(23,33,43,.05), 0 8px 24px -16px rgba(23,33,43,.18);
-      --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
-      --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
-      --mono: "Cascadia Mono", ui-monospace, Consolas, monospace;
-      --sched-on: #2e8b6e; --sched-off: #ebe8e0;
-    }
-    * { box-sizing: border-box; }
-    html { -webkit-text-size-adjust: 100%; }
-    body { margin: 0; font-family: var(--font); font-size: 15px; background: var(--bg); color: var(--ink);
-           line-height: 1.55; -webkit-font-smoothing: antialiased; }
-    a { color: var(--brand); text-decoration: none; }
-    a:hover { color: var(--brand-ink); text-decoration: underline; text-underline-offset: 3px; }
-    :focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; border-radius: 6px; }
-    h1, h2, h3 { font-family: var(--font-display); margin: 0 0 .5em; letter-spacing: -0.01em; line-height: 1.2; }
-    h1 { font-size: 1.75rem; font-weight: 700; }
-    h2 { font-size: 1.08rem; font-weight: 650; }
-    h3 { font-size: 1rem; font-weight: 650; }
-    p { margin: 0 0 .8em; }
-    code { font-family: var(--mono); font-size: .82em; background: var(--surface-2); border: 1px solid var(--line);
-           border-radius: 6px; padding: 1px 5px; color: var(--ink-2); }
-
-    /* Thanh trên cùng */
-    .topbar { background: var(--night); color: #e8efe9; }
-    .topbar-in { max-width: 1120px; margin: 0 auto; padding: 10px 20px; display: flex; flex-wrap: wrap;
-                 align-items: center; justify-content: space-between; gap: 10px; }
-    .brand { display: inline-flex; align-items: center; gap: 10px; color: #fff; font-weight: 650; }
-    .brand:hover { color: #fff; text-decoration: none; }
-    .brand svg { width: 32px; height: 32px; flex: none; }
-    .brand small { display: block; font-weight: 400; font-size: .76rem; color: #a9c2b7; line-height: 1.2; }
-    .brand b { display: block; font-size: .98rem; line-height: 1.25; }
-    .nav-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-    .nav-links a { color: #d5e3dc; font-weight: 600; font-size: .9rem; padding: 7px 12px; border-radius: 8px; }
-    .nav-links a:hover { background: rgba(255,255,255,.08); color: #fff; text-decoration: none; }
-    .nav-links form { margin: 0 0 0 6px; }
-    .topbar .btn-outline { background: transparent; color: #e8efe9; border-color: rgba(255,255,255,.22); }
-    .topbar .btn-outline:hover { background: rgba(255,255,255,.1); color: #fff; }
-
-    .container { max-width: 1120px; margin: 0 auto; padding: 28px 20px 56px; }
-
-    /* Đầu trang + thẻ điều hướng */
-    .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between;
-                 gap: 16px; margin-bottom: 18px; }
-    .page-head h1 { margin: 0; }
-    .eyebrow { font-size: .78rem; font-weight: 650; letter-spacing: .06em; text-transform: uppercase;
-               color: var(--brand); margin-bottom: 6px; }
-    .eyebrow a { color: inherit; }
-    .meta { color: var(--muted); font-size: .9rem; margin: 6px 0 0; }
-    .who { display: flex; align-items: center; gap: 14px; }
-    .avatar { width: 52px; height: 52px; border-radius: 16px; flex: none; display: grid; place-items: center;
-              background: var(--brand-soft); color: var(--brand-ink); font: 700 1.35rem var(--font-display); }
-    .avatar-sm { width: 40px; height: 40px; border-radius: 12px; font-size: 1.05rem; }
-    .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line-2); margin: 0 0 22px; overflow-x: auto;
-            scrollbar-width: none; }
-    .tabs a { white-space: nowrap; color: var(--muted); font-weight: 600; font-size: .92rem; padding: 10px 14px;
-              border-bottom: 2px solid transparent; margin-bottom: -1px; display: inline-flex; align-items: center; gap: 6px; }
-    .tabs a:hover { color: var(--ink); text-decoration: none; }
-    .tabs a[aria-current="page"] { color: var(--brand-ink); border-bottom-color: var(--brand); }
-
-    /* Thẻ */
-    .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
-            padding: 20px 22px; margin-bottom: 18px; box-shadow: var(--shadow); }
-    .card > h2:first-child, .card-head h2 { margin-bottom: .35em; }
-    .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
-    .card-head h2 { margin: 0; }
-    .card-danger { border-color: var(--danger-line); background: linear-gradient(var(--danger-soft), var(--surface) 70%); }
-    .card-danger h2 { color: var(--danger-ink); }
-    .grid { display: grid; grid-template-columns: 1fr; gap: 14px; }
-    .grid > .card { margin-bottom: 0; }
-    .grid.cards { gap: 18px; margin-bottom: 18px; }
-    @media (min-width: 720px) { .grid-2 { grid-template-columns: 1fr 1fr; } .grid-3 { grid-template-columns: repeat(3, 1fr); } }
-
-    /* Biểu mẫu */
-    label { display: block; font-weight: 600; margin-bottom: 6px; font-size: .88rem; color: var(--ink-2); }
-    input[type=text], input[type=email], input[type=password], input[type=number], select, textarea {
-      width: 100%; padding: 9px 12px; border: 1px solid var(--line-2); border-radius: var(--radius-sm);
-      font: inherit; color: var(--ink); background: #fff; transition: border-color .15s, box-shadow .15s;
-    }
-    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--brand-2);
-      box-shadow: 0 0 0 3px rgba(46,139,110,.18); }
-    input[type=checkbox] { accent-color: var(--brand); width: 18px; height: 18px; }
-    textarea { resize: vertical; }
-    .check { display: flex; align-items: center; gap: 10px; font-weight: 600; margin: 0; cursor: pointer; }
-    .form-actions { display: flex; align-items: flex-end; }
-
-    /* Nút */
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 16px;
-           border-radius: var(--radius-sm); border: 1px solid var(--brand); font: inherit; font-weight: 600;
-           font-size: .92rem; line-height: 1.3; cursor: pointer; background: var(--brand); color: #fff;
-           text-align: center; transition: background .15s, border-color .15s, color .15s; }
-    .btn:hover { background: var(--brand-ink); border-color: var(--brand-ink); color: #fff; text-decoration: none; }
-    .btn:active { transform: translateY(1px); }
-    .btn-sm { padding: 6px 11px; font-size: .84rem; border-radius: 8px; }
-    .btn-lg { padding: 13px 22px; font-size: 1rem; }
-    .btn-block { width: 100%; }
-    .btn-outline { background: var(--surface); color: var(--ink-2); border-color: var(--line-2); }
-    .btn-outline:hover { background: var(--surface-2); color: var(--ink); border-color: #c4bdae; }
-    .btn-danger { background: var(--danger-soft); color: var(--danger-ink); border-color: var(--danger-line); }
-    .btn-danger:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
-    .btn-ok { background: var(--ok-soft); color: var(--ok-ink); border-color: var(--ok-line); }
-    .btn-ok:hover { background: var(--brand); border-color: var(--brand); color: #fff; }
-    .btn-warn { background: var(--warn-soft); color: var(--warn-ink); border-color: var(--warn-line); }
-    .btn-warn:hover { background: var(--warn); border-color: var(--warn); color: #fff; }
-    .row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; flex-wrap: wrap; }
-    .seg a { padding: 6px 12px; border-radius: 7px; font-size: .86rem; font-weight: 600; color: var(--muted); }
-    .seg a:hover { color: var(--ink); text-decoration: none; }
-    .seg a[aria-current="page"] { background: var(--surface); color: var(--brand-ink); box-shadow: 0 1px 2px rgba(23,33,43,.12); }
-
-    /* Nhãn, thông báo */
-    .badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px;
-             font-size: .76rem; font-weight: 650; line-height: 1.6; white-space: nowrap; }
-    .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .8; }
-    .badge-ok { background: var(--ok-soft); color: var(--ok-ink); }
-    .badge-warn { background: var(--warn-soft); color: var(--warn-ink); }
-    .badge-danger { background: var(--danger-soft); color: var(--danger-ink); }
-    .badge-muted { background: #ecebe5; color: #5b636c; }
-    .count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
-             background: var(--warn); color: #fff; font-size: .72rem; font-weight: 700; }
-    .alert { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 12px;
-             margin-bottom: 18px; font-size: .94rem; border: 1px solid; border-left-width: 4px; }
-    .alert-err { background: var(--danger-soft); color: var(--danger-ink); border-color: var(--danger-line); border-left-color: var(--danger); }
-    .alert-ok { background: var(--ok-soft); color: var(--ok-ink); border-color: var(--ok-line); border-left-color: var(--brand-2); }
-
-    /* Bảng */
-    .table-wrap { overflow-x: auto; margin: 0 -4px; }
-    table { width: 100%; border-collapse: collapse; font-size: .92rem; }
-    th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-    th { color: var(--muted); font-weight: 650; font-size: .74rem; text-transform: uppercase; letter-spacing: .05em;
-         background: var(--surface-2); }
-    thead th:first-child { border-top-left-radius: 8px; } thead th:last-child { border-top-right-radius: 8px; }
-    tbody tr:last-child td { border-bottom: 0; }
-    tbody tr:hover td { background: #fcfbf8; }
-    td input, td select { min-width: 110px; }
-    th { white-space: nowrap; }
-    td .row-actions { flex-wrap: nowrap; }
-    .num { font-variant-numeric: tabular-nums; }
-    .muted { color: var(--muted); font-size: .9rem; }
-    .empty { text-align: center; padding: 26px 12px; color: var(--muted); }
-    .empty strong { display: block; color: var(--ink-2); font-size: 1rem; margin-bottom: 2px; }
-
-    /* Số liệu + biểu đồ */
-    .stat { display: flex; flex-direction: column; gap: 4px; }
-    .stat-label { color: var(--muted); font-size: .82rem; font-weight: 600; }
-    .stat-value { font: 700 1.9rem/1.15 var(--font-display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-    .stat-value small { font-size: .9rem; font-weight: 600; color: var(--muted); letter-spacing: 0; }
-    .chart { width: 100%; max-height: 300px; display: block; }
-    .chart .axis { stroke: var(--line-2); }
-    .chart .bar { fill: var(--brand-2); }
-    .chart .lbl { fill: var(--muted); font-family: var(--font); }
-    .chart .val { fill: var(--ink-2); font-family: var(--font); font-weight: 600; }
-    .progress { width: 100%; height: 14px; background: #ebe8e0; border-radius: 999px; overflow: hidden; }
-    .progress-bar { height: 100%; background: var(--brand-2); border-radius: 999px; transition: width .3s; }
-    .rank { list-style: none; margin: 0; padding: 0; }
-    .rank li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
-    .rank li:last-child { border-bottom: 0; }
-
-    /* Lịch 7×48 */
-    .sched-wrap { overflow-x: auto; padding-bottom: 4px; }
-    .sched-table { border-collapse: separate; border-spacing: 2px; user-select: none; width: 100%; min-width: 780px; }
-    .sched-table th, .sched-table td { padding: 0; border: 0; text-align: center; background: none; }
-    .sched-day { padding: 0 8px 0 0 !important; font-size: .8rem; white-space: nowrap; text-align: left !important;
-                 font-weight: 650; color: var(--ink-2); text-transform: none; letter-spacing: 0; width: 1%; }
-    .sched-cell { min-width: 12px; height: 24px; cursor: pointer; background: var(--sched-off) !important; border-radius: 3px; touch-action: none; }
-    .sched-cell.on { background: var(--sched-on) !important; }
-    .sched-hr { font-size: .66rem !important; color: var(--muted); padding: 0 0 2px !important; text-align: left !important;
-                font-weight: 500 !important; letter-spacing: 0 !important; }
-    .legend { display: inline-flex; align-items: center; gap: 6px; font-size: .84rem; color: var(--muted); margin-right: 14px; }
-    .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
-    .save-bar { position: sticky; bottom: 0; padding: 14px 0 4px; background: linear-gradient(rgba(244,243,238,0), var(--bg) 35%); }
-
-    .code-box { font-family: var(--mono); font-size: 1.7rem; font-weight: 700; letter-spacing: .22em;
-                padding: 12px 18px; background: var(--brand-soft); color: var(--brand-ink);
-                border: 1.5px dashed var(--brand-2); border-radius: 12px; display: inline-block; }
-
-    /* Trang đăng nhập */
-    .auth { display: grid; grid-template-columns: 1fr; max-width: 920px; margin: 8px auto 0; border-radius: 20px;
-            overflow: hidden; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
-    .auth-side { background: var(--night); color: #dce9e2; padding: 36px 34px; }
-    .auth-side h2 { color: #fff; font-size: 1.45rem; margin-bottom: .6em; }
-    .auth-side ul { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 14px; }
-    .auth-side li { display: flex; gap: 10px; font-size: .93rem; }
-    .auth-side li::before { content: "✓"; flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%;
-      background: #2e8b6e; color: #fff; font-size: .72rem; font-weight: 700; display: grid; place-items: center; }
-    .auth-main { padding: 36px 34px; }
-    .auth-main h1 { font-size: 1.5rem; }
-    .auth-main .grid { gap: 16px; margin-top: 18px; }
-    @media (min-width: 820px) { .auth { grid-template-columns: 5fr 6fr; margin-top: 24px; } .auth-side, .auth-main { padding: 48px 44px; } }
-
-    @media (max-width: 560px) {
-      .container { padding: 20px 14px 48px; }
-      .card { padding: 16px; }
-      h1 { font-size: 1.45rem; }
-      .brand small { display: none; }
-    }
-  </style>
+  <script src="/static/app.js" defer></script>
 </head>
 <body{% if csrf_token %} hx-headers='{"X-CSRF-Token": "{{ csrf_token }}"}'{% endif %}>
-  <header class="topbar">
-    <div class="topbar-in">
-      <a class="brand" href="/" aria-label="OGK — Bảo vệ trẻ em">
-        <svg viewBox="0 0 32 32" aria-hidden="true">
-          <rect width="32" height="32" rx="9" fill="#2e8b6e"/>
-          <path d="M16 25v-8" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>
-          <path d="M16 17.5c0-4.4 3.1-7 7.5-7 0 4.4-3.1 7-7.5 7z" fill="#fff"/>
-          <path d="M16 19.5c0-3.4-2.5-5.5-6-5.5 0 3.4 2.5 5.5 6 5.5z" fill="#bfe6d4"/>
-        </svg>
-        <span><b>OGK</b><small>Bảo vệ trẻ em · đồng hành, không theo dõi lén</small></span>
-      </a>
-      <nav class="nav-links">
-        {% if ws %}
+  <div class="bg-decor" aria-hidden="true">
+    <div class="bg-grid"></div>
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+  {% set cur_path = request.url.path %}
+
+  {% macro brand_logo(grad_id) -%}
+    <svg viewBox="0 0 36 36" aria-hidden="true">
+      <defs>
+        <linearGradient id="{{ grad_id }}" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#34d399"/>
+          <stop offset="55%" stop-color="#06b6d4"/>
+          <stop offset="100%" stop-color="#6366f1"/>
+        </linearGradient>
+      </defs>
+      <rect width="36" height="36" rx="11" fill="url(#{{ grad_id }})"/>
+      <path d="M18 27v-8.5" stroke="#fff" stroke-width="2.3" stroke-linecap="round"/>
+      <path d="M18 19c0-4.8 3.4-7.8 8.2-7.8 0 4.8-3.4 7.8-8.2 7.8z" fill="#fff"/>
+      <path d="M18 21.2c0-3.7-2.7-6-6.6-6 0 3.7 2.7 6 6.6 6z" fill="#bbf7d0"/>
+    </svg>
+  {%- endmacro %}
+
+  {% if ws %}
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Thanh điều hướng bên">
+        <a class="brand" href="/" style="padding:4px 6px;">
+          {{ brand_logo("ogk-side-g") }}
+          <span><b>OGK Safety</b><small>Đồng hành cùng gia đình</small></span>
+        </a>
+
+        <div class="side-section">
+          <div class="side-label">Không gian chính</div>
           {% if role == "parent" %}
-            <a href="/web/children">Danh sách con</a>
+            <a class="side-link {% if cur_path == '/web/children' %}active{% endif %}" href="/web/children">
+              <span class="side-link-main">{{ icon("users", 16) }} <span>Danh sách con</span></span>
+            </a>
           {% elif role == "child-view" %}
-            <a href="/web/child/{{ ws.child_id }}">Hôm nay em đã dùng gì</a>
+            <a class="side-link {% if cur_path == '/web/child/' ~ ws.child_id %}active{% endif %}" href="/web/child/{{ ws.child_id }}">
+              <span class="side-link-main">{{ icon("smile", 16) }} <span>Hôm nay em đã dùng gì</span></span>
+            </a>
+            <a class="side-link {% if '/requests' in cur_path %}active{% endif %}" href="/web/children/{{ ws.child_id }}/requests">
+              <span class="side-link-main">{{ icon("inbox", 16) }} <span>Yêu cầu của con</span></span>
+            </a>
+            <a class="side-link {% if '/audit' in cur_path %}active{% endif %}" href="/web/children/{{ ws.child_id }}/audit">
+              <span class="side-link-main">{{ icon("history", 16) }} <span>Nhật ký thay đổi luật</span></span>
+            </a>
           {% endif %}
-          <form method="post" action="/web/logout">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button type="submit" class="btn btn-sm btn-outline">Đăng xuất</button>
-          </form>
-        {% else %}
-          <a href="/web/login">Phụ huynh</a>
-          <a href="/web/child-login">Góc của trẻ</a>
+        </div>
+
+        {% if role == "parent" and sidebar_children %}
+          <div class="side-section">
+            <div class="side-label">Hồ sơ của con ({{ sidebar_children | length }})</div>
+            {% for sc in sidebar_children %}
+              {% set sc_active = child is defined and child.id == sc.id %}
+              <a class="side-link {% if sc_active %}active{% endif %}" href="/web/children/{{ sc.id }}">
+                <span class="side-link-main">
+                  <span class="side-av av-{{ sc.id % 5 }}">{{ sc.name[:1] | upper }}</span>
+                  <span>{{ sc.name }}</span>
+                </span>
+                <span class="side-dot {% if sc.paused %}paused{% elif sc.online %}online{% endif %}"
+                      title="{% if sc.paused %}Cần kiểm tra{% elif sc.online %}Trực tuyến{% else %}Ngoại tuyến{% endif %}"></span>
+              </a>
+            {% endfor %}
+          </div>
         {% endif %}
-      </nav>
+
+        {% if role == "parent" and child is defined %}
+          {% set base = "/web/children/" ~ child.id %}
+          <div class="side-section">
+            <div class="side-label">Quản lý · {{ child.name }}</div>
+            <a class="side-link {% if cur_path == base %}active{% endif %}" href="{{ base }}"><span class="side-link-main">{{ icon("overview", 15) }} <span>Tổng quan</span></span></a>
+            <a class="side-link {% if cur_path == base ~ '/policy' %}active{% endif %}" href="{{ base }}/policy"><span class="side-link-main">{{ icon("sliders", 15) }} <span>Chính sách</span></span></a>
+            <a class="side-link {% if cur_path == base ~ '/requests' %}active{% endif %}" href="{{ base }}/requests">
+              <span class="side-link-main">{{ icon("inbox", 15) }} <span>Yêu cầu</span></span>
+              {% if pending_count %}<span class="count">{{ pending_count }}</span>{% endif %}
+            </a>
+            <a class="side-link {% if cur_path == base ~ '/report' %}active{% endif %}" href="{{ base }}/report"><span class="side-link-main">{{ icon("chart", 15) }} <span>Báo cáo</span></span></a>
+            <a class="side-link {% if cur_path == base ~ '/audit' %}active{% endif %}" href="{{ base }}/audit"><span class="side-link-main">{{ icon("history", 15) }} <span>Nhật ký</span></span></a>
+          </div>
+        {% endif %}
+
+        <div class="side-shield">
+          <div class="clay-ico clay-emerald" style="width:36px;height:36px;border-radius:11px;">{{ icon("shield", 17) }}</div>
+          <div>
+            <b>Bảo vệ cục bộ</b>
+            <small>Chữ ký Ed25519 · Mã hóa AES-GCM</small>
+          </div>
+        </div>
+      </aside>
+
+      <div class="main-col">
+        <header class="topbar">
+          <div class="topbar-in">
+            <a class="brand mobile-brand" href="/" aria-label="OGK — Bảo vệ trẻ em">
+              {{ brand_logo("ogk-top-g") }}
+              <span><b>OGK</b><small>Bảo vệ trẻ em · minh bạch</small></span>
+            </a>
+            <nav class="nav-links" aria-label="Điều hướng nhanh">
+              {% if role == "parent" %}
+                <a href="/web/children" {% if cur_path.startswith('/web/children') %}aria-current="page"{% endif %}>{{ icon("users", 15) }} Danh sách con</a>
+              {% elif role == "child-view" %}
+                <a href="/web/child/{{ ws.child_id }}" {% if cur_path.startswith('/web/child/') %}aria-current="page"{% endif %}>{{ icon("smile", 15) }} Hôm nay em đã dùng gì</a>
+              {% endif %}
+              <button type="button" class="icon-btn" onclick="ogkToggleTheme()" title="Chuyển giao diện Sáng / Tối" aria-label="Chuyển giao diện Sáng hoặc Tối">
+                {{ icon("sun", 16) }}{{ icon("moon", 16) }}
+              </button>
+              <form method="post" action="/web/logout">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit" class="btn btn-sm btn-outline">{{ icon("logout", 15) }} Đăng xuất</button>
+              </form>
+            </nav>
+          </div>
+        </header>
+        <main class="container">
+          {% if error %}<div class="alert alert-err">{{ icon("alert", 18) }}<span>{{ error }}</span></div>{% endif %}
+          {% if notice %}<div class="alert alert-ok">{{ icon("check", 18) }}<span>{{ notice }}</span></div>{% endif %}
+          {% block content %}{% endblock %}
+        </main>
+        <footer class="footer">
+          <span>OGK · Minh bạch với trẻ, dữ liệu lưu cục bộ trên máy chủ gia đình</span>
+          <span>Không đọc tin nhắn · Không chụp màn hình · Không gửi bên thứ ba</span>
+        </footer>
+      </div>
     </div>
-  </header>
-  <main class="container">
-    {% if error %}<div class="alert alert-err">{{ error }}</div>{% endif %}
-    {% if notice %}<div class="alert alert-ok">{{ notice }}</div>{% endif %}
-    {% block content %}{% endblock %}
-  </main>
+  {% else %}
+    <header class="topbar topbar-dark">
+      <div class="topbar-in">
+        <a class="brand" href="/" aria-label="OGK — Bảo vệ trẻ em">
+          {{ brand_logo("ogk-auth-g") }}
+          <span><b>OGK</b><small>Bảo vệ trẻ em · đồng hành, không theo dõi lén</small></span>
+        </a>
+        <nav class="nav-links" aria-label="Điều hướng chính">
+          <a href="/web/login" {% if cur_path in ('/web/login', '/web/register') %}aria-current="page"{% endif %}>Phụ huynh</a>
+          <a href="/web/child-login" {% if cur_path == '/web/child-login' %}aria-current="page"{% endif %}>Góc của trẻ</a>
+          <button type="button" class="icon-btn" onclick="ogkToggleTheme()" title="Chuyển giao diện Sáng / Tối" aria-label="Chuyển giao diện Sáng hoặc Tối">
+            {{ icon("sun", 16) }}{{ icon("moon", 16) }}
+          </button>
+        </nav>
+      </div>
+    </header>
+    <main class="container">
+      {% if error %}<div class="alert alert-err">{{ icon("alert", 18) }}<span>{{ error }}</span></div>{% endif %}
+      {% if notice %}<div class="alert alert-ok">{{ icon("check", 18) }}<span>{{ notice }}</span></div>{% endif %}
+      {{ self.content() }}
+    </main>
+    <footer class="footer">
+      <span>OGK · Minh bạch với trẻ, dữ liệu lưu cục bộ trên máy chủ gia đình</span>
+      <span>Không đọc tin nhắn · Không chụp màn hình · Không gửi bên thứ ba</span>
+    </footer>
+  {% endif %}
+  <div id="ogk-tip" class="chart-tip" role="tooltip" hidden></div>
 </body>
 </html>

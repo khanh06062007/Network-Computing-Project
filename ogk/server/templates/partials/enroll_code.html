@@ -1,2 +1,6 @@
-<div class="code-box">{{ code.code }}</div>
-<p class="muted" style="margin:6px 0 0;">Hết hạn lúc {{ code.expires_at | vn_time }} (dùng 1 lần).</p>
+{% from "partials/icons.html" import icon %}
+<div class="code-wrap">
+  <div class="code-box">{{ code.code }}</div>
+  <button type="button" class="btn btn-sm btn-outline" onclick="ogkCopyText(this, '{{ code.code }}')">{{ icon("copy", 14) }} Sao chép</button>
+</div>
+<p class="muted" style="margin:8px 0 0;">Hết hạn lúc <strong class="num">{{ code.expires_at | vn_time }}</strong> (dùng 1 lần).</p>

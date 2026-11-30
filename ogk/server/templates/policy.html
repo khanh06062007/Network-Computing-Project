@@ -1,15 +1,29 @@
 {% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
 {% block title %}Chính sách của {{ child.name }} — OGK{% endblock %}
 {% block content %}
+<style>.sched-cell { touch-action: none; }</style>
 {% set head_title = "Chính sách: " ~ child.name %}
 {% include "partials/child_head.html" %}
-<p class="muted" style="margin:-8px 0 18px;">Phiên bản hiện tại: <strong>v{{ version }}</strong>. Mỗi lần lưu, server ký phiên bản mới và đẩy xuống máy của con.</p>
+
+<div class="card-head" style="margin:-6px 0 18px;">
+  <p class="muted" style="margin:0;">Phiên bản hiện tại: <span class="badge badge-info">v{{ version }}</span> · Mọi thay đổi đều được ký bằng Ed25519 và ghi nhật ký.</p>
+  <div class="seg">
+    <a href="#sec-quota">Hạn mức</a>
+    <a href="#sec-sched">Lịch tuần</a>
+    <a href="#sec-cats">Nhóm nội dung</a>
+    <a href="#sec-apps">Ứng dụng</a>
+    <a href="#sec-domains">Tên miền</a>
+  </div>
+</div>
 
 <form method="post" action="/web/children/{{ child.id }}/policy">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
-  <div class="card">
-    <h2>Hạn mức thời gian &amp; An toàn</h2>
+  <div class="card card-glow" id="sec-quota">
+    <div class="card-head" style="margin-bottom:6px;">
+      <h2><span class="clay-ico clay-emerald" style="width:32px;height:32px;border-radius:10px;">{{ icon("clock", 16) }}</span> Hạn mức thời gian &amp; An toàn</h2>
+    </div>
     <p class="muted">Hết hạn mức, máy báo trước 10, 5, 1 phút rồi cho 60 giây lưu bài trước khi khóa.</p>
     <div class="grid grid-3">
       <div>
@@ -30,15 +44,18 @@
     </div>
     <div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--line);">
       <label class="check">
-        <input type="checkbox" name="safesearch" {% if pol.safesearch %}checked{% endif %}>
-        Bật SafeSearch (Google, Bing, YouTube, DuckDuckGo)
+        <input type="checkbox" class="switch" name="safesearch" {% if pol.safesearch %}checked{% endif %}>
+        <span>Bật SafeSearch bắt buộc (Google, Bing, YouTube, DuckDuckGo)</span>
       </label>
     </div>
   </div>
 
-  <div class="card">
+  <div class="card card-glow" id="sec-sched">
     <div class="card-head">
-      <h2>Lịch cho phép sử dụng (7×48 ô · 30 phút/ô)</h2>
+      <div>
+        <h2><span class="clay-ico clay-indigo" style="width:32px;height:32px;border-radius:10px;">{{ icon("sliders", 16) }}</span> Lịch cho phép sử dụng (7×48 ô · 30 phút/ô) <span class="badge badge-ok" id="sched-week-total">—</span></h2>
+        <p class="muted" style="margin:4px 0 0;">Nhấp hoặc chạm-kéo trên lưới để đổi ô · bấm vào tên thứ để bật/tắt cả ngày.</p>
+      </div>
       <div class="row-actions">
         <button type="button" class="btn btn-sm btn-outline" onclick="setSchedPreset('default')">Mặc định (07–21h)</button>
         <button type="button" class="btn btn-sm btn-outline" onclick="setSchedPreset('school')">Giờ học</button>
@@ -46,9 +63,10 @@
         <button type="button" class="btn btn-sm btn-outline" onclick="setSchedPreset('none')">Khóa hết</button>
       </div>
     </div>
-    <p class="muted">Nhấp hoặc kéo trên lưới để đổi ô.
-      <span class="legend" style="margin-left:10px;"><i style="background:var(--sched-on)"></i>Cho phép</span>
-      <span class="legend"><i style="background:var(--sched-off)"></i>Khóa</span></p>
+    <div style="margin-bottom:10px;">
+      <span class="legend"><i style="background:var(--sched-on)"></i>Cho phép</span>
+      <span class="legend"><i style="background:var(--sched-off)"></i>Khóa</span>
+    </div>
     <div class="sched-wrap">
       <table class="sched-table" id="sched-grid">
         <thead>
@@ -57,18 +75,20 @@
             {% for h in range(24) %}
               <th colspan="2" class="sched-hr">{{ "%02d" | format(h) }}</th>
             {% endfor %}
+            <th class="sched-total">Tổng</th>
           </tr>
         </thead>
         <tbody>
           {% for d in range(7) %}
             {% set row_str = pol.schedule[d] if pol.schedule and pol.schedule|length > d else ("0" * 48) %}
             <tr>
-              <td class="sched-day">{{ day_names[d] }}</td>
+              <td class="sched-day" data-toggle-day="{{ d }}" title="Bấm để bật/tắt cả {{ day_names[d] }}">{{ day_names[d] }}</td>
               {% for s in range(48) %}
                 <td class="sched-cell {% if row_str[s] == '1' %}on{% endif %}"
                     data-day="{{ d }}" data-slot="{{ s }}"
                     title="{{ day_names[d] }} {{ '%02d:%02d' | format(s // 2, (s % 2) * 30) }}"></td>
               {% endfor %}
+              <td class="sched-total num" id="sched-total-{{ d }}">—</td>
             </tr>
           {% endfor %}
         </tbody>
@@ -80,39 +100,44 @@
     {% endfor %}
   </div>
 
-  <div class="card">
-    <h2>Nhóm nội dung &amp; Ngân sách thời gian</h2>
-    <p class="muted">Áp cho cả trang web (lọc DNS) và ứng dụng thuộc nhóm.</p>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Nhóm</th><th>Hành động</th><th>Ngân sách (phút/ngày nếu Giới hạn)</th></tr></thead>
-        <tbody>
-          {% for cat in categories %}
-            {% set act = pol.category_actions.get(cat, 'allow') %}
-            {% set bud = pol.category_budgets_min.get(cat, '') %}
-            <tr>
-              <td><strong>{{ category_labels[cat] }}</strong><div class="muted" style="font-size:.8rem;">{{ cat }}</div></td>
-              <td>
-                <select name="cat_action_{{ cat }}">
-                  <option value="allow" {% if act == 'allow' %}selected{% endif %}>Cho phép</option>
-                  <option value="limit" {% if act == 'limit' %}selected{% endif %}>Giới hạn phút</option>
-                  <option value="block" {% if act == 'block' %}selected{% endif %}>Chặn</option>
-                </select>
-              </td>
-              <td>
-                <input type="number" name="cat_budget_{{ cat }}" min="0" max="1440" value="{{ bud }}" placeholder="vd: 45">
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+  <div class="card card-glow" id="sec-cats">
+    <div class="card-head" style="margin-bottom:6px;">
+      <h2><span class="clay-ico clay-amber" style="width:32px;height:32px;border-radius:10px;">{{ icon("shield", 16) }}</span> Nhóm nội dung &amp; Ngân sách thời gian</h2>
+    </div>
+    <p class="muted">Áp dụng đồng thời cho cả trang web (lọc DNS) và ứng dụng thuộc nhóm.</p>
+    <div class="cat-grid">
+      {% for cat in categories %}
+        {% set act = pol.category_actions.get(cat, 'allow') %}
+        {% set bud = pol.category_budgets_min.get(cat, '') %}
+        <div class="cat-card cat-{{ cat }}">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <strong>{{ category_labels[cat] }}</strong>
+            <span class="muted" style="font-size:.76rem;">{{ cat }}</span>
+          </div>
+          <div class="grid" style="gap:10px;">
+            <div>
+              <label>Hành động</label>
+              <select name="cat_action_{{ cat }}" onchange="toggleBudgetDim(this)">
+                <option value="allow" {% if act == 'allow' %}selected{% endif %}>Cho phép</option>
+                <option value="limit" {% if act == 'limit' %}selected{% endif %}>Giới hạn phút</option>
+                <option value="block" {% if act == 'block' %}selected{% endif %}>Chặn</option>
+              </select>
+            </div>
+            <div>
+              <label>Ngân sách (phút/ngày)</label>
+              <input type="number" name="cat_budget_{{ cat }}" min="0" max="1440" value="{{ bud }}"
+                     placeholder="vd: 45" class="{% if act != 'limit' %}budget-dim{% endif %}">
+            </div>
+          </div>
+        </div>
+      {% endfor %}
     </div>
   </div>
 
-  <div class="card">
+  <div class="card card-glow" id="sec-apps">
     <div class="card-head">
-      <h2>Luật ứng dụng riêng</h2>
-      <button type="button" class="btn btn-sm btn-outline" onclick="addAppRow()">+ Thêm dòng</button>
+      <h2><span class="clay-ico clay-cyan" style="width:32px;height:32px;border-radius:10px;">{{ icon("laptop", 16) }}</span> Luật ứng dụng riêng</h2>
+      <button type="button" class="btn btn-sm btn-outline" onclick="addAppRow()">{{ icon("plus", 14) }} Thêm dòng</button>
     </div>
     <div class="table-wrap">
       <table>
@@ -163,11 +188,11 @@
     </div>
   </div>
 
-  <div class="grid grid-2 cards">
-    <div class="card">
+  <div class="grid grid-2 cards" id="sec-domains">
+    <div class="card card-glow">
       <div class="card-head">
-        <h2>Luật tên miền riêng</h2>
-        <button type="button" class="btn btn-sm btn-outline" onclick="addDomainRow()">+ Thêm dòng</button>
+        <h2><span class="clay-ico clay-violet" style="width:32px;height:32px;border-radius:10px;">{{ icon("globe", 16) }}</span> Luật tên miền riêng</h2>
+        <button type="button" class="btn btn-sm btn-outline" onclick="addDomainRow()">{{ icon("plus", 14) }} Thêm dòng</button>
       </div>
       <div class="table-wrap">
         <table>
@@ -200,15 +225,18 @@
       </div>
     </div>
 
-    <div class="card">
-      <h2>Tên miền trường học (luôn cho phép)</h2>
+    <div class="card card-glow">
+      <div class="card-head" style="margin-bottom:6px;">
+        <h2><span class="clay-ico clay-emerald" style="width:32px;height:32px;border-radius:10px;">{{ icon("star", 16) }}</span> Tên miền trường học (luôn cho phép)</h2>
+      </div>
       <p class="muted">Mỗi dòng 1 tên miền (tối đa 20), không bao giờ bị chặn.</p>
       <textarea name="school_domains" rows="6" placeholder="moet.gov.vn&#10;hcmus.edu.vn">{{ pol.school_domains | join('\n') }}</textarea>
     </div>
   </div>
 
   <div class="save-bar">
-    <button type="submit" class="btn btn-lg btn-block">Lưu &amp; Ký chính sách mới</button>
+    <span class="muted">Đang chỉnh từ bản <strong>v{{ version }}</strong> · sẽ ký bản mới bằng Ed25519 khi lưu</span>
+    <button type="submit" class="btn btn-lg btn-hero">{{ icon("check", 17) }} Lưu &amp; Ký chính sách mới</button>
   </div>
 </form>
 
@@ -217,34 +245,72 @@
   var painting = null;
   var grid = document.getElementById("sched-grid");
   function syncSched() {
+    var weekSlots = 0;
     for (var d = 0; d < 7; d++) {
       var cells = grid.querySelectorAll('td.sched-cell[data-day="' + d + '"]');
       var s = "";
+      var onCount = 0;
       for (var i = 0; i < cells.length; i++) {
-        s += cells[i].classList.contains("on") ? "1" : "0";
+        var on = cells[i].classList.contains("on");
+        if (on) onCount++;
+        s += on ? "1" : "0";
       }
+      weekSlots += onCount;
       document.getElementById("schedule_" + d).value = s;
+      var tot = document.getElementById("sched-total-" + d);
+      if (tot) {
+        var hrs = onCount / 2;
+        tot.textContent = (hrs % 1 === 0 ? hrs : hrs.toFixed(1)) + "g";
+      }
+    }
+    var wk = document.getElementById("sched-week-total");
+    if (wk) {
+      var wh = weekSlots / 2;
+      wk.textContent = (wh % 1 === 0 ? wh : wh.toFixed(1)) + " giờ / tuần";
     }
   }
+  syncSched();
+
   // Pointer events: chuột + chạm-kéo trên điện thoại
+  function setCell(el, on) {
+    el.classList.toggle("on", on);
+    if (on) {
+      el.classList.remove("cell-pop");
+      void el.offsetWidth;
+      el.classList.add("cell-pop");
+    }
+  }
   grid.addEventListener("pointerdown", function(e) {
     if (!e.target.classList.contains("sched-cell")) return;
     e.preventDefault();
     painting = !e.target.classList.contains("on");
-    e.target.classList.toggle("on", painting);
+    setCell(e.target, painting);
     syncSched();
   });
   grid.addEventListener("pointermove", function(e) {
     if (painting === null) return;
-    // khi chạm, target luôn là ô đầu tiên → tìm ô dưới ngón tay
     var el = document.elementFromPoint(e.clientX, e.clientY);
     if (!el || !el.classList.contains("sched-cell")) return;
-    el.classList.toggle("on", painting);
+    setCell(el, painting);
     syncSched();
   });
   document.addEventListener("pointerup", function() { painting = null; });
   document.addEventListener("pointercancel", function() { painting = null; });
   grid.addEventListener("click", function(e) {
+    var dayCell = e.target.closest("td.sched-day[data-toggle-day]");
+    if (dayCell) {
+      var d = dayCell.getAttribute("data-toggle-day");
+      var cells = grid.querySelectorAll('td.sched-cell[data-day="' + d + '"]');
+      var anyOff = false;
+      for (var i = 0; i < cells.length; i++) {
+        if (!cells[i].classList.contains("on")) { anyOff = true; break; }
+      }
+      for (var j = 0; j < cells.length; j++) {
+        setCell(cells[j], anyOff);
+      }
+      syncSched();
+      return;
+    }
     if (!e.target.classList.contains("sched-cell")) return;
     syncSched();
   });
@@ -257,10 +323,15 @@
     for (var d = 0; d < 7; d++) {
       var cells = grid.querySelectorAll('td.sched-cell[data-day="' + d + '"]');
       for (var i = 0; i < cells.length; i++) {
-        cells[i].classList.toggle("on", pat[i] === "1");
+        setCell(cells[i], pat[i] === "1");
       }
     }
     syncSched();
+  };
+
+  window.toggleBudgetDim = function(sel) {
+    var inp = sel.closest(".cat-card").querySelector('input[type="number"]');
+    if (inp) inp.classList.toggle("budget-dim", sel.value !== "limit");
   };
 
   window.addAppRow = function() {

@@ -1,11 +1,14 @@
 {% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% from "partials/illustrations.html" import art %}
 {% block title %}Góc của trẻ — Đăng nhập{% endblock %}
 {% block content %}
 <div class="auth">
-  <aside class="auth-side">
-    <div class="eyebrow" style="color:#8fd1b5;">Góc của trẻ</div>
+  <aside class="auth-side parallax-scene">
+    <div class="eyebrow" style="color:#6ee7b7;">Góc của trẻ</div>
     <h2>Chào em! Xem hôm nay em đã dùng máy thế nào nhé.</h2>
-    <p>Em xem được thời gian đã dùng, những lần bị chặn và nhật ký thay đổi luật, giống như bố mẹ.</p>
+    <p>Em xem được thời gian đã dùng, những lần bị chặn và nhật ký thay đổi luật, minh bạch như bố mẹ.</p>
+    {{ art("auth_child") }}
     <ul>
       <li>Biết còn bao nhiêu phút trong ngày.</li>
       <li>Xem lại yêu cầu xin thêm giờ đã gửi.</li>
@@ -13,18 +16,26 @@
     </ul>
   </aside>
   <section class="auth-main">
+    <div class="seg auth-switch" role="navigation" aria-label="Chọn chế độ đăng nhập">
+      <a href="/web/login">Phụ huynh</a>
+      <a href="/web/register">Đăng ký</a>
+      <a href="/web/child-login" aria-current="page">Góc của trẻ</a>
+    </div>
     <h1>Góc của trẻ</h1>
     <p class="muted">Nhập mã hồ sơ trẻ và mật khẩu xem do bố/mẹ cấp để xem hôm nay em đã dùng gì.</p>
     <form method="post" action="/web/child-login" class="grid">
       <div>
         <label for="child_id">Mã hồ sơ trẻ</label>
-        <input id="child_id" type="number" name="child_id" value="{{ child_id|default('') }}" required min="1">
+        <input id="child_id" type="number" name="child_id" value="{{ child_id|default('') }}" required min="1" placeholder="Ví dụ: 1">
       </div>
       <div>
         <label for="password">Mật khẩu xem</label>
-        <input id="password" type="password" name="password" required>
+        <div class="input-pw">
+          <input id="password" type="password" name="password" required>
+          <button type="button" class="pw-toggle" onclick="ogkTogglePw(this)" title="Hiện/ẩn mật khẩu" aria-label="Hiện hoặc ẩn mật khẩu">{{ icon("eye", 16) }}</button>
+        </div>
       </div>
-      <button type="submit" class="btn btn-lg btn-block">Xem báo cáo của em</button>
+      <button type="submit" class="btn btn-lg btn-hero btn-block">Xem báo cáo của em</button>
     </form>
     <p class="muted" style="margin-top:20px;"><a href="/web/login">Đăng nhập phụ huynh</a></p>
   </section>

@@ -1,25 +1,54 @@
 {# Biểu đồ cột SVG: items có thuộc tính `minutes` và trường ngày `attr` (YYYY-MM-DD). #}
-{% macro bar_chart(items, attr, maxv, label, unit="") %}
+{% macro bar_chart(items, attr, maxv, label, unit="", theme="emerald") %}
 {% set n = items | length %}
 {% set bw = 572 / (n if n > 0 else 1) %}
-<svg class="chart" viewBox="0 0 640 196" role="img" aria-label="{{ label }}">
+{% set gid = "ogk-bar-" ~ attr ~ "-" ~ theme %}
+{% set total_v = items | sum(attribute='minutes') %}
+{% set avg_v = (total_v / n) if n > 0 else 0 %}
+{% set avg_y = 152 - ((avg_v / maxv * 120) if maxv > 0 else 0) %}
+<svg class="chart" viewBox="0 0 640 202" role="img" aria-label="{{ label }}">
+  <defs>
+    <linearGradient id="{{ gid }}" x1="0" y1="0" x2="0" y2="1">
+      {% if theme == "indigo" %}
+        <stop offset="0%" stop-color="#818cf8"/>
+        <stop offset="55%" stop-color="#6366f1"/>
+        <stop offset="100%" stop-color="#0ea5e9"/>
+      {% else %}
+        <stop offset="0%" stop-color="#34d399"/>
+        <stop offset="55%" stop-color="#10b981"/>
+        <stop offset="100%" stop-color="#0f766e"/>
+      {% endif %}
+    </linearGradient>
+  </defs>
   {% for f in [1, 0.5] %}
-    <line class="axis" x1="44" x2="628" y1="{{ 152 - 124 * f }}" y2="{{ 152 - 124 * f }}" stroke-dasharray="3 4"/>
-    <text class="lbl" x="36" y="{{ 156 - 124 * f }}" font-size="11" text-anchor="end">{{ (maxv * f) | round | int }}</text>
+    <line class="grid-line" x1="44" x2="628" y1="{{ 152 - 120 * f }}" y2="{{ 152 - 120 * f }}" stroke-dasharray="3 4"/>
+    <text class="lbl" x="36" y="{{ 156 - 120 * f }}" font-size="11" text-anchor="end">{{ (maxv * f) | round | int }}</text>
   {% endfor %}
   <line class="axis" x1="44" x2="628" y1="152" y2="152"/>
   <text class="lbl" x="36" y="156" font-size="11" text-anchor="end">0</text>
+  {% if avg_v > 0 %}
+    <line class="avg-line" x1="44" x2="628" y1="{{ '%.1f' | format(avg_y) }}" y2="{{ '%.1f' | format(avg_y) }}" stroke-dasharray="5 5"/>
+  {% endif %}
   {% for d in items %}
-    {% set h = (d.minutes / maxv * 124) if maxv > 0 else 0 %}
-    {% set rw = [bw * 0.62, 46] | min %}
-    {% set x = 52 + loop.index0 * bw + (bw * 0.62 - rw) / 2 %}
-    <rect class="bar" x="{{ '%.1f' | format(x) }}" y="{{ '%.1f' | format(152 - h) }}"
-          width="{{ '%.1f' | format(rw) }}" height="{{ '%.1f' | format(h) }}" rx="{{ 5 if h > 5 else 1 }}"><title>{{ d[attr] | vn_short_day }}: {{ d.minutes }} phút</title></rect>
+    {% set h = (d.minutes / maxv * 120) if maxv > 0 else 0 %}
+    {% set bar_h = h if h >= 2 or d.minutes == 0 else 2 %}
+    {% set rw = [bw * 0.6, 44] | min %}
+    {% set x = 52 + loop.index0 * bw + (bw * 0.6 - rw) / 2 %}
+    {% if d.minutes == 0 %}
+      <rect x="{{ '%.1f' | format(x) }}" y="149" width="{{ '%.1f' | format(rw) }}" height="3" rx="1.5"
+            fill="var(--line-2)" opacity=".65" data-tip="{{ d[attr] | vn_short_day }} · 0 phút"></rect>
+    {% else %}
+      <rect class="bar" style="--i:{{ loop.index0 }};" fill="url(#{{ gid }})"
+            x="{{ '%.1f' | format(x) }}" y="{{ '%.1f' | format(152 - bar_h) }}"
+            width="{{ '%.1f' | format(rw) }}" height="{{ '%.1f' | format(bar_h) }}"
+            rx="{{ 7 if bar_h > 9 else 2 }}"
+            data-tip="{{ d[attr] | vn_short_day }} · {{ d.minutes }} phút"></rect>
+    {% endif %}
     {% if n <= 10 or loop.index0 % 3 == 0 or loop.last %}
-      <text class="lbl" x="{{ '%.1f' | format(x + rw / 2) }}" y="172" font-size="11" text-anchor="middle">{{ d[attr] | vn_short_day }}</text>
+      <text class="lbl" x="{{ '%.1f' | format(x + rw / 2) }}" y="176" font-size="11" text-anchor="middle">{{ d[attr] | vn_short_day }}</text>
     {% endif %}
     {% if d.minutes > 0 and n <= 14 %}
-      <text class="val" x="{{ '%.1f' | format(x + rw / 2) }}" y="{{ '%.1f' | format(146 - h) }}" font-size="11" text-anchor="middle">{{ d.minutes }}{{ unit }}</text>
+      <text class="val" style="--i:{{ loop.index0 }};" x="{{ '%.1f' | format(x + rw / 2) }}" y="{{ '%.1f' | format(145 - bar_h) }}" font-size="11" text-anchor="middle">{{ d.minutes }}{{ unit }}</text>
     {% endif %}
   {% endfor %}
 </svg>

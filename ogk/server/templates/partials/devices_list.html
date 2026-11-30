@@ -1,3 +1,4 @@
+{% from "partials/illustrations.html" import art %}
 <div id="devices-section">
   {% if cmd_msg %}<div class="alert alert-ok">{{ cmd_msg }}</div>{% endif %}
   {% if devices %}
@@ -21,6 +22,10 @@
       </table>
     </div>
   {% else %}
-    <div class="empty"><strong>Chưa có thiết bị nào được ghép.</strong>Tạo mã ghép bên dưới rồi nhập vào máy của con.</div>
+    <div class="empty">
+      {{ art("empty_devices") }}
+      <strong>Chưa có thiết bị nào được ghép.</strong>
+      Tạo mã ghép bên dưới rồi nhập vào máy Windows của con.
+    </div>
   {% endif %}
 </div>

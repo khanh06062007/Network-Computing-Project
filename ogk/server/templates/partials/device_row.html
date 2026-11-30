@@ -1,29 +1,32 @@
+{% from "partials/icons.html" import icon %}
 <tr id="device-row-{{ d.id }}">
   <td><strong>Máy #{{ d.id }}</strong></td>
   <td>
     {% if d.revoked_at %}
       <span class="badge badge-danger">Đã gỡ</span>
+    {% elif d.last_status == "paused" %}
+      <span class="badge badge-danger badge-pulse">Tray bị tắt</span>
     {% elif d.last_seen | is_online %}
       <span class="badge badge-ok">Trực tuyến</span>
     {% else %}
       <span class="badge badge-muted">Ngoại tuyến</span>
     {% endif %}
-    {% if cmd_msg %}<div class="muted" style="margin-top:4px;">{{ cmd_msg }}</div>{% endif %}
+    {% if cmd_msg %}<div class="muted" style="margin-top:4px;font-size:.82rem;">{{ cmd_msg }}</div>{% endif %}
   </td>
   <td class="num" style="white-space:nowrap;">{{ d.last_seen | vn_time }}</td>
-  <td>v{{ d.policy_version }}</td>
-  <td class="num">{{ d.quota_used_sec | mins }} phút</td>
+  <td><span class="badge badge-info">v{{ d.policy_version }}</span></td>
+  <td class="num"><strong>{{ d.quota_used_sec | mins }}</strong> phút</td>
   <td>
     {% if not d.revoked_at %}
       <div class="row-actions">
         <button type="button" class="btn btn-sm btn-danger"
                 hx-post="/web/devices/{{ d.id }}/command"
                 hx-vals='{"kind":"lock","arg":"0"}'
-                hx-target="#device-row-{{ d.id }}" hx-swap="outerHTML">Khóa</button>
+                hx-target="#device-row-{{ d.id }}" hx-swap="outerHTML">{{ icon("lock", 13) }} Khóa</button>
         <button type="button" class="btn btn-sm btn-ok"
                 hx-post="/web/devices/{{ d.id }}/command"
                 hx-vals='{"kind":"unlock","arg":"0"}'
-                hx-target="#device-row-{{ d.id }}" hx-swap="outerHTML">Mở</button>
+                hx-target="#device-row-{{ d.id }}" hx-swap="outerHTML">{{ icon("unlock", 13) }} Mở</button>
         <button type="button" class="btn btn-sm btn-warn"
                 hx-post="/web/devices/{{ d.id }}/command"
                 hx-vals='{"kind":"add_time","arg":"15"}'

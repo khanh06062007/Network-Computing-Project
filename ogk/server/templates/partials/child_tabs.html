@@ -1,10 +1,11 @@
+{% from "partials/icons.html" import icon %}
 {% set p = request.url.path %}
 {% set base = "/web/children/" ~ child.id %}
 <nav class="tabs" aria-label="Mục quản lý của {{ child.name }}">
-  <a href="{{ base }}" {% if p == base %}aria-current="page"{% endif %}>Tổng quan</a>
-  <a href="{{ base }}/policy" {% if p == base ~ '/policy' %}aria-current="page"{% endif %}>Chính sách</a>
-  <a href="{{ base }}/requests" {% if p == base ~ '/requests' %}aria-current="page"{% endif %}>Yêu cầu{% if pending_count %} <span class="count">{{ pending_count }}</span>{% endif %}</a>
-  <a href="{{ base }}/report" {% if p == base ~ '/report' %}aria-current="page"{% endif %}>Báo cáo</a>
-  <a href="{{ base }}/audit" {% if p == base ~ '/audit' %}aria-current="page"{% endif %}>Nhật ký</a>
-  <a href="/web/child/{{ child.id }}">Góc của trẻ ↗</a>
+  <a href="{{ base }}" {% if p == base %}aria-current="page"{% endif %}>{{ icon("overview", 16) }} Tổng quan</a>
+  <a href="{{ base }}/policy" {% if p == base ~ '/policy' %}aria-current="page"{% endif %}>{{ icon("sliders", 16) }} Chính sách</a>
+  <a href="{{ base }}/requests" {% if p == base ~ '/requests' %}aria-current="page"{% endif %}>{{ icon("inbox", 16) }} Yêu cầu{% if pending_count %} <span class="count">{{ pending_count }}</span>{% endif %}</a>
+  <a href="{{ base }}/report" {% if p == base ~ '/report' %}aria-current="page"{% endif %}>{{ icon("chart", 16) }} Báo cáo</a>
+  <a href="{{ base }}/audit" {% if p == base ~ '/audit' %}aria-current="page"{% endif %}>{{ icon("history", 16) }} Nhật ký</a>
+  <a href="/web/child/{{ child.id }}">{{ icon("smile", 16) }} Góc của trẻ ↗</a>
 </nav>

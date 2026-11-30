@@ -9,7 +9,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from pydantic import ValidationError
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ogk.common.policy import CATEGORIES, PolicyBody, default_policy_body
@@ -25,7 +25,7 @@ from ogk.server.deps import (
     require_csrf,
     require_session_csrf,
 )
-from ogk.server.models import AuditLog, Child, ChildRequest, Command, Device, Parent, WebSession
+from ogk.server.models import AuditLog, Child, ChildRequest, Command, DailyUsage, Device, Parent, PolicyVersion, WebSession
 from ogk.server.routes_auth import LOCK_MINUTES, MAX_FAILURES, SESSION_HOURS, _DUMMY_HASH, ChildLoginIn, Credentials, Register
 from ogk.server.routes_children import ChildAccessIn, ChildIn, set_child_access
 from ogk.server.routes_devices import CommandIn, create_enroll_code, revoke_device
@@ -185,6 +185,99 @@ def _chart_max(daily: list[dict]) -> int:
     return max(mx, 10)
 
 
+def _pending_count(db: Session, child_id: int) -> int:
+    return int(db.scalar(
+        select(func.count()).select_from(ChildRequest)
+        .where(ChildRequest.child_id == child_id, ChildRequest.status == "pending")
+    ) or 0)
+
+
+def _today_quota_min(pol_body: dict, now_vn: datetime) -> int:
+    key = "weekend_quota_min" if now_vn.weekday() >= 5 else "weekday_quota_min"
+    return int(pol_body.get(key) or 0)
+
+
+def _children_summaries(db: Session, children: list[Child]) -> dict[int, dict]:
+    """Tóm tắt trạng thái thiết bị, thời lượng hôm nay và yêu cầu chờ duyệt cho từng trẻ."""
+    if not children:
+        return {}
+    cids = [c.id for c in children]
+    now_vn = clock.now().astimezone(_VN_TZ)
+    today_str = now_vn.date().isoformat()
+    summaries = {
+        cid: {
+            "active_devices": 0,
+            "online_devices": 0,
+            "paused_devices": 0,
+            "pending_requests": 0,
+            "used_min": 0,
+            "quota_min": 0,
+            "pct": 0,
+        }
+        for cid in cids
+    }
+    for d in db.scalars(select(Device).where(Device.child_id.in_(cids), Device.revoked_at.is_(None))):
+        st = summaries[d.child_id]
+        st["active_devices"] += 1
+        if _is_online(d.last_seen):
+            st["online_devices"] += 1
+        if d.last_status == "paused":
+            st["paused_devices"] += 1
+
+    for cid, cnt in db.execute(
+        select(ChildRequest.child_id, func.count())
+        .where(ChildRequest.child_id.in_(cids), ChildRequest.status == "pending")
+        .group_by(ChildRequest.child_id)
+    ):
+        summaries[cid]["pending_requests"] = int(cnt or 0)
+
+    for cid, sec in db.execute(
+        select(DailyUsage.child_id, func.sum(DailyUsage.used_sec))
+        .where(DailyUsage.child_id.in_(cids), DailyUsage.day == today_str)
+        .group_by(DailyUsage.child_id)
+    ):
+        summaries[cid]["used_min"] = round((sec or 0) / 60)
+
+    seen_pol: set[int] = set()
+    for p in db.scalars(
+        select(PolicyVersion)
+        .where(PolicyVersion.child_id.in_(cids))
+        .order_by(PolicyVersion.child_id, PolicyVersion.version.desc())
+    ):
+        if p.child_id in seen_pol:
+            continue
+        seen_pol.add(p.child_id)
+        try:
+            qmin = _today_quota_min(json.loads(p.body_json), now_vn)
+        except Exception:
+            qmin = 0
+        st = summaries[p.child_id]
+        st["quota_min"] = qmin
+        st["pct"] = min(100, round(st["used_min"] * 100 / qmin)) if qmin > 0 else (100 if st["used_min"] > 0 else 0)
+    return summaries
+
+
+def _sidebar_children(db: Session, ws: WebSession | None) -> list[dict]:
+    """Danh sách trẻ gọn cho thanh điều hướng bên trái (chỉ nạp ở phiên phụ huynh)."""
+    if ws is None or ws.role != "parent":
+        return []
+    kids = list(db.scalars(select(Child).where(Child.parent_id == ws.parent_id).order_by(Child.id)))
+    if not kids:
+        return []
+    cids = [c.id for c in kids]
+    dev_map: dict[int, dict[str, bool]] = {cid: {"online": False, "paused": False} for cid in cids}
+    for d in db.scalars(select(Device).where(Device.child_id.in_(cids), Device.revoked_at.is_(None))):
+        info = dev_map[d.child_id]
+        if _is_online(d.last_seen):
+            info["online"] = True
+        if d.last_status == "paused":
+            info["paused"] = True
+    return [
+        {"id": c.id, "name": c.name, "online": dev_map[c.id]["online"], "paused": dev_map[c.id]["paused"]}
+        for c in kids
+    ]
+
+
 @router.get("/", include_in_schema=False)
 def root_redirect(request: Request, db: Session = Depends(get_db)):
     ws = _optional_session(request, db)
@@ -340,7 +433,10 @@ def children_list_page(request: Request, db: Session = Depends(get_db)):
         return auth
     ws, parent = auth
     children = list(db.scalars(select(Child).where(Child.parent_id == parent.id).order_by(Child.id)))
-    return _render("children.html", request, ws, parent=parent, children=children, default_year=clock.now().year - 9)
+    return _render("children.html", request, ws, parent=parent, children=children,
+                   summaries=_children_summaries(db, children),
+                   sidebar_children=_sidebar_children(db, ws),
+                   default_year=clock.now().astimezone(_VN_TZ).year - 9)
 
 
 @router.post("/web/children")
@@ -355,7 +451,9 @@ async def create_child_submit(request: Request, parent: Parent = Depends(require
         children = list(db.scalars(select(Child).where(Child.parent_id == parent.id).order_by(Child.id)))
         err = _form_error(exc) if isinstance(exc, ValidationError) else "Năm sinh không hợp lệ."
         return _render("children.html", request, ws, status_code=422, parent=parent,
-                       children=children, default_year=clock.now().year - 9, error=err)
+                       children=children, summaries=_children_summaries(db, children),
+                       sidebar_children=_sidebar_children(db, ws),
+                       default_year=clock.now().astimezone(_VN_TZ).year - 9, error=err)
 
     child = Child(parent_id=parent.id, name=body.name, birth_year=body.birth_year)
     db.add(child)
@@ -376,17 +474,27 @@ def child_detail_page(child_id: int, request: Request, code: str = "", access_ok
     ws, parent = auth
     child = get_owned_child(db, parent, child_id)
     devices = list(db.scalars(select(Device).where(Device.child_id == child.id).order_by(Device.id)))
-    pending_num = len(list(db.scalars(
-        select(ChildRequest.id).where(ChildRequest.child_id == child.id, ChildRequest.status == "pending")
-    )))
+    active_devs = [d for d in devices if d.revoked_at is None]
+    online_count = sum(1 for d in active_devs if _is_online(d.last_seen))
+    now_vn = clock.now().astimezone(_VN_TZ)
+    today_used_sec = db.scalar(
+        select(func.sum(DailyUsage.used_sec))
+        .where(DailyUsage.child_id == child.id, DailyUsage.day == now_vn.date().isoformat())
+    ) or 0
+    today_used_min = round(today_used_sec / 60)
+    pending_num = _pending_count(db, child.id)
     pol = latest(db, child.id)
+    today_quota_min = _today_quota_min(json.loads(pol.body_json), now_vn) if pol else 0
+    today_pct = min(100, round(today_used_min * 100 / today_quota_min)) if today_quota_min > 0 else (100 if today_used_min > 0 else 0)
     notice = ""
     if wiped:
         notice = "Đã xóa toàn bộ nhật ký sử dụng và gửi lệnh xóa dữ liệu xuống thiết bị."
     elif access_ok:
         notice = "Đã cập nhật mật khẩu chế độ xem cho trẻ."
     return _render("child_detail.html", request, ws, child=child, devices=devices, enroll_code=code,
-                   pending_count=pending_num, policy_version=pol.version if pol else 0,
+                   pending_count=pending_num, active_count=len(active_devs), online_count=online_count,
+                   today_used_min=today_used_min, today_quota_min=today_quota_min, today_pct=today_pct,
+                   policy_version=pol.version if pol else 0, sidebar_children=_sidebar_children(db, ws),
                    notice=notice, now=clock.now())
 
 
@@ -411,8 +519,14 @@ async def set_child_access_web(child_id: int, request: Request, parent: Parent =
         body = ChildAccessIn(password=password)
     except ValidationError:
         devices = list(db.scalars(select(Device).where(Device.child_id == child.id).order_by(Device.id)))
+        active_devs = [d for d in devices if d.revoked_at is None]
         return _render("child_detail.html", request, ws, status_code=422, child=child, devices=devices,
-                       error="Mật khẩu xem của trẻ phải từ 6 ký tự trở lên.", pending_count=0,
+                       error="Mật khẩu xem của trẻ phải từ 6 ký tự trở lên.",
+                       pending_count=_pending_count(db, child.id),
+                       active_count=len(active_devs),
+                       online_count=sum(1 for d in active_devs if _is_online(d.last_seen)),
+                       today_used_min=0, today_quota_min=0, today_pct=0,
+                       sidebar_children=_sidebar_children(db, ws),
                        policy_version=latest(db, child.id).version, now=clock.now())
     set_child_access(child_id, body, request, parent, db)
     return RedirectResponse(f"/web/children/{child.id}?access_ok=1", status_code=303)
@@ -499,7 +613,9 @@ def policy_page(child_id: int, request: Request, saved: int = 0, db: Session = D
     row = latest(db, child.id)
     pol = json.loads(row.body_json)
     notice = f"Đã lưu và ký chính sách phiên bản #{row.version}." if saved else ""
-    return _render("policy.html", request, ws, child=child, pol=pol, version=row.version, notice=notice)
+    return _render("policy.html", request, ws, child=child, pol=pol, version=row.version,
+                   pending_count=_pending_count(db, child.id),
+                   sidebar_children=_sidebar_children(db, ws), notice=notice)
 
 
 @router.post("/web/children/{child_id}/policy")
@@ -559,7 +675,9 @@ async def policy_submit(child_id: int, request: Request, parent: Parent = Depend
         body = PolicyBody.model_validate(raw_body)
     except ValidationError as exc:
         return _render("policy.html", request, ws, status_code=422, child=child, pol=raw_body,
-                       version=row.version, error=f"Lỗi dữ liệu chính sách: {_form_error(exc)}")
+                       version=row.version, pending_count=_pending_count(db, child.id),
+                       sidebar_children=_sidebar_children(db, ws),
+                       error=f"Lỗi dữ liệu chính sách: {_form_error(exc)}")
 
     publish_policy(db, child, body, request.app.state.signing_key)
     audit.record(db, action="policy_updated", ip=client_ip(request), parent_id=parent.id, child_id=child.id,
@@ -581,7 +699,9 @@ def requests_page(child_id: int, request: Request, status: str = "", db: Session
     if status in ("pending", "approved", "denied"):
         q = q.where(ChildRequest.status == status)
     reqs = list(db.scalars(q.order_by(ChildRequest.id.desc())))
-    return _render("requests.html", request, ws, child=child, reqs=reqs, status_filter=status)
+    pending_num = 0 if ws.role == "child-view" else _pending_count(db, child.id)
+    return _render("requests.html", request, ws, child=child, reqs=reqs, status_filter=status,
+                   pending_count=pending_num, sidebar_children=_sidebar_children(db, ws))
 
 
 @router.post("/web/requests/{request_id}/decide")
@@ -617,7 +737,8 @@ def report_page(child_id: int, request: Request, days: int = Query(7, ge=1, le=9
     total_min = sum(d["minutes"] for d in rep["daily"])
     return _render("report.html", request, ws, child=child, days=days, report=rep,
                    total_min=total_min, chart_max=_chart_max(rep["daily"]),
-                   week_max=_chart_max(rep["weekly"]))
+                   week_max=_chart_max(rep["weekly"]), pending_count=rep["pending_requests"],
+                   sidebar_children=_sidebar_children(db, ws))
 
 
 @router.get("/web/children/{child_id}/audit", response_class=HTMLResponse)
@@ -633,7 +754,10 @@ def audit_page(child_id: int, request: Request, limit: int = Query(50, ge=1, le=
     rows = list(db.scalars(q.order_by(AuditLog.id.desc()).limit(limit + 1)))
     next_before = rows[limit - 1].id if len(rows) > limit else None
     rows = rows[:limit]
-    return _render("audit.html", request, ws, child=child, rows=rows, limit=limit, next_before=next_before)
+    pending_num = 0 if ws.role == "child-view" else _pending_count(db, child.id)
+    return _render("audit.html", request, ws, child=child, rows=rows, limit=limit,
+                   next_before=next_before, pending_count=pending_num,
+                   sidebar_children=_sidebar_children(db, ws))
 
 
 # --- Giao diện chế độ trẻ (child-view): "Hôm nay em đã dùng gì" ---
@@ -655,4 +779,5 @@ def child_view_page(child_id: int, request: Request, db: Session = Depends(get_d
     remaining_min = max(0, quota_min - used_min)
     return _render("child_view.html", request, ws, child=child, rep_today=rep_today, rep_week=rep_week,
                    quota_min=quota_min, used_min=used_min, remaining_min=remaining_min, pct=pct,
-                   chart_max=_chart_max(rep_week["daily"]))
+                   chart_max=_chart_max(rep_week["daily"]),
+                   sidebar_children=_sidebar_children(db, ws))

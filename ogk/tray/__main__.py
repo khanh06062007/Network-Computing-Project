@@ -46,17 +46,19 @@ def release_single_instance(handle: int) -> None:
 
 
 def build_tray_icon(size: int = 64) -> Image.Image:
-    """Vẽ biểu tượng lá chắn xanh đơn giản cho khay hệ thống."""
-    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    """Vẽ biểu tượng mầm xanh ngọc đồng bộ với web dashboard cho khay hệ thống."""
+    scale = 4
+    s = size * scale
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    pad = size // 8
-    draw.ellipse((pad, pad, size - pad, size - pad), fill=(37, 99, 235, 255))
-    inner = size // 4
-    draw.ellipse((inner, inner, size - inner, size - inner), fill=(255, 255, 255, 255))
-    center = size // 2
-    draw.line((center, center - size // 6, center, center), fill=(37, 99, 235, 255), width=max(2, size // 16))
-    draw.line((center, center, center + size // 7, center + size // 12), fill=(37, 99, 235, 255), width=max(2, size // 16))
-    return img
+    pad = s // 10
+    draw.rounded_rectangle((pad, pad, s - pad, s - pad), radius=s // 4, fill=(15, 118, 110, 255))
+    # Thân mầm và hai chiếc lá mềm
+    cx = s // 2
+    draw.line((cx, int(s * 0.74), cx, int(s * 0.48)), fill=(255, 255, 255, 255), width=max(2, s // 12))
+    draw.pieslice((cx - s // 4, int(s * 0.34), cx + s // 32, int(s * 0.62)), start=180, end=360, fill=(167, 243, 208, 255))
+    draw.pieslice((cx - s // 32, int(s * 0.24), cx + int(s * 0.28), int(s * 0.56)), start=180, end=360, fill=(255, 255, 255, 255))
+    return img.resize((size, size), Image.Resampling.LANCZOS)
 
 
 def should_run(argv: list[str], mutex_existed: bool) -> bool:

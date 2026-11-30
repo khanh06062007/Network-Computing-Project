@@ -497,3 +497,26 @@ def test_web_e4_paused_device_shows_red_warning(client):
     html_active = client.get(f"/web/children/{cid}").text
     assert "Tray bị tắt" not in html_active
     assert "tạm dừng áp luật" not in html_active
+
+
+def test_static_app_css_and_no_external_urls(client):
+    r = client.get("/static/app.css")
+    assert r.status_code == 200
+    assert '[data-theme="dark"]' in r.text
+    assert "http://" not in r.text
+    assert "https://" not in r.text
+
+    rj = client.get("/static/app.js")
+    assert rj.status_code == 200
+    for forbidden in ("http://", "https://", "mousedown", "mouseover"):
+        assert forbidden not in rj.text
+
+
+def test_protection_tile_reflects_device_state(client):
+    csrf = _web_login(client)
+    cid = make_child(client, csrf, name="Bé An")
+    html = client.get(f"/web/children/{cid}").text
+    assert "Chưa ghép máy" in html and "Đang bảo vệ" not in html
+    enroll_device(client, csrf, cid)
+    html = client.get(f"/web/children/{cid}").text
+    assert "Đang bảo vệ" in html and "Chưa ghép máy" not in html

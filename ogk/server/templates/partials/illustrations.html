@@ -1,0 +1,170 @@
+{# Minh họa vector SVG nhiều tầng 3D/glassmorphism, thuần cục bộ #}
+{% macro art(name) -%}
+{% if name == "auth_parent" -%}
+<svg class="auth-art" viewBox="0 0 380 190" aria-hidden="true">
+  <defs>
+    <linearGradient id="ogk-ap-g1" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="55%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+    <linearGradient id="ogk-ap-glass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity=".16"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity=".04"/>
+    </linearGradient>
+  </defs>
+  <g class="parallax-layer" style="--depth:.5;">
+    <circle cx="64" cy="40" r="2.2" fill="#a7f3d0" opacity=".6"/>
+    <circle cx="326" cy="34" r="2.5" fill="#93c5fd" opacity=".7"/>
+    <circle cx="348" cy="148" r="2" fill="#fde68a" opacity=".7"/>
+  </g>
+  <g class="parallax-layer" style="--depth:1;">
+    <rect x="26" y="28" width="268" height="142" rx="18" fill="url(#ogk-ap-glass)" stroke="#99f6e4" stroke-opacity=".28"/>
+    <circle cx="46" cy="46" r="4" fill="#fca5a5" opacity=".82"/>
+    <circle cx="60" cy="46" r="4" fill="#fcd34d" opacity=".82"/>
+    <circle cx="74" cy="46" r="4" fill="#6ee7b7" opacity=".82"/>
+    <rect x="44" y="64" width="110" height="8" rx="4" fill="#d1fae5" opacity=".36"/>
+    <rect x="44" y="79" width="70" height="6" rx="3" fill="#a7f3d0" opacity=".2"/>
+    <rect x="44" y="122" width="20" height="32" rx="5" fill="#10b981" opacity=".6"/>
+    <rect x="72" y="106" width="20" height="48" rx="5" fill="#2dd4bf" opacity=".82"/>
+    <rect x="100" y="92" width="20" height="62" rx="5" fill="url(#ogk-ap-g1)"/>
+    <rect x="128" y="114" width="20" height="40" rx="5" fill="#60a5fa" opacity=".82"/>
+    <rect x="156" y="100" width="20" height="54" rx="5" fill="#a78bfa" opacity=".82"/>
+    <rect x="188" y="96" width="90" height="58" rx="12" fill="#071e1e" fill-opacity=".5" stroke="#5eead4" stroke-opacity=".25"/>
+    <path d="M200 132l14-14 14 9 18-17 16 11" fill="none" stroke="#34d399" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <g class="parallax-layer art-float" style="--depth:1.6;">
+    <rect x="12" y="10" width="118" height="32" rx="11" fill="#0f2f2c" stroke="#34d399" stroke-opacity=".5"/>
+    <circle cx="28" cy="26" r="5" fill="#34d399"/>
+    <rect x="40" y="22" width="74" height="8" rx="4" fill="#d1fae5" opacity=".85"/>
+    <circle cx="312" cy="94" r="44" fill="#10b981" fill-opacity=".16" class="art-ping"/>
+    <circle cx="312" cy="94" r="38" fill="#0f2f2c" stroke="#5eead4" stroke-opacity=".6" stroke-width="1.6"/>
+    <path d="M312 69l19 7v15c0 14-8 24-19 29-11-5-19-15-19-29V76l19-7z" fill="url(#ogk-ap-g1)" stroke="#ecfdf5" stroke-width="1.5"/>
+    <path d="M304 94l5 5 11-11" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
+{%- elif name == "auth_child" -%}
+<svg class="auth-art" viewBox="0 0 380 184" aria-hidden="true">
+  <defs>
+    <linearGradient id="ogk-ac-g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6ee7b7"/>
+      <stop offset="55%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+  </defs>
+  <g class="parallax-layer" style="--depth:1;">
+    <rect x="16" y="26" width="330" height="134" rx="20" fill="#ffffff" fill-opacity=".08" stroke="#6ee7b7" stroke-opacity=".28"/>
+    <circle cx="96" cy="92" r="40" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="10"/>
+    <circle cx="96" cy="92" r="40" fill="none" stroke="url(#ogk-ac-g)" stroke-width="10" stroke-linecap="round" stroke-dasharray="190 252" transform="rotate(-90 96 92)"/>
+    <text x="96" y="98" text-anchor="middle" font-size="17" font-weight="700" fill="#ffffff">75%</text>
+    <rect x="158" y="60" width="144" height="11" rx="5.5" fill="#d1fae5" opacity=".5"/>
+    <rect x="158" y="80" width="98" height="8" rx="4" fill="#a7f3d0" opacity=".26"/>
+    <rect x="158" y="106" width="160" height="16" rx="8" fill="#071e1e" fill-opacity=".5"/>
+    <rect x="158" y="106" width="114" height="16" rx="8" fill="url(#ogk-ac-g)"/>
+  </g>
+  <g class="parallax-layer art-float" style="--depth:1.6;">
+    <circle cx="326" cy="36" r="20" fill="#6366f1" fill-opacity=".28" stroke="#c4b5fd" stroke-opacity=".5"/>
+    <path d="M326 24l3.2 6.5 7.2 1-5.2 5 1.2 7.2-6.4-3.4-6.4 3.4 1.2-7.2-5.2-5 7.2-1z" fill="#fde68a"/>
+  </g>
+</svg>
+{%- elif name == "hero_family" -%}
+<svg class="hero-art art-float" viewBox="0 0 220 132" aria-hidden="true">
+  <defs>
+    <linearGradient id="ogk-hf-g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="55%" stop-color="#06b6d4"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="20" width="184" height="96" rx="18" fill="var(--surface-solid)" stroke="var(--brand-line)" stroke-width="1.6"/>
+  <rect x="30" y="34" width="84" height="9" rx="4.5" fill="var(--brand-soft)"/>
+  <rect x="30" y="50" width="54" height="7" rx="3.5" fill="var(--line)"/>
+  <rect x="30" y="76" width="17" height="24" rx="5" fill="#a7f3d0"/>
+  <rect x="53" y="66" width="17" height="34" rx="5" fill="#22d3ee"/>
+  <rect x="76" y="58" width="17" height="42" rx="5" fill="url(#ogk-hf-g)"/>
+  <rect x="99" y="70" width="17" height="30" rx="5" fill="#818cf8"/>
+  <circle cx="158" cy="68" r="28" fill="#10b981" fill-opacity=".18" class="art-ping"/>
+  <circle cx="158" cy="68" r="23" fill="url(#ogk-hf-g)"/>
+  <path d="M149 68l6 6 12-13" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+{%- elif name == "child_mascot_ok" -%}
+<svg style="width:94px;height:94px;flex:none;" class="art-float" viewBox="0 0 96 96" aria-hidden="true">
+  <defs>
+    <linearGradient id="ogk-mk-g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#0f766e"/>
+    </linearGradient>
+  </defs>
+  <circle cx="48" cy="52" r="36" fill="var(--brand-soft)" stroke="var(--brand-line)" stroke-width="1.5"/>
+  <path d="M48 22v-9" stroke="#10b981" stroke-width="3" stroke-linecap="round"/>
+  <path d="M48 16c0-5 4-8 9-8 0 5-4 8-9 8z" fill="#34d399"/>
+  <path d="M48 18c0-4-3-6.5-7-6.5 0 4 3 6.5 7 6.5z" fill="#06b6d4"/>
+  <rect x="24" y="28" width="48" height="40" rx="15" fill="url(#ogk-mk-g)"/>
+  <rect x="31" y="37" width="34" height="20" rx="9" fill="#082422"/>
+  <circle cx="41" cy="47" r="3.2" fill="#6ee7b7"/>
+  <circle cx="55" cy="47" r="3.2" fill="#6ee7b7"/>
+  <path d="M44 52c2 2.2 6 2.2 8 0" fill="none" stroke="#a7f3d0" stroke-width="2" stroke-linecap="round"/>
+  <path d="M80 22l1.8 3.8 4.2.6-3 3 .7 4.2-3.7-2-3.7 2 .7-4.2-3-3 4.2-.6z" fill="#fbbf24"/>
+</svg>
+{%- elif name == "child_mascot_rest" -%}
+<svg style="width:94px;height:94px;flex:none;" class="art-float" viewBox="0 0 96 96" aria-hidden="true">
+  <circle cx="48" cy="52" r="36" fill="var(--warn-soft)" stroke="var(--warn-line)" stroke-width="1.5"/>
+  <rect x="24" y="28" width="48" height="40" rx="15" fill="#d97706"/>
+  <rect x="31" y="37" width="34" height="20" rx="9" fill="#1e293b"/>
+  <path d="M38 47c2-2 4-2 6 0M52 47c2-2 4-2 6 0" fill="none" stroke="#fde68a" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M45 52c1.8 1.6 4.2 1.6 6 0" fill="none" stroke="#fde68a" stroke-width="1.8" stroke-linecap="round"/>
+  <path d="M77 18a9 9 0 1 0 10 10 7 7 0 0 1-10-10z" fill="#fbbf24"/>
+</svg>
+{%- elif name == "badge_shield" -%}
+<svg viewBox="0 0 56 56" aria-hidden="true">
+  <defs><linearGradient id="ogk-bs" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#34d399"/><stop offset="100%" stop-color="#0f766e"/></linearGradient></defs>
+  <rect width="56" height="56" rx="16" fill="url(#ogk-bs)"/>
+  <path d="M28 13l13 5v11c0 9-5 15-13 18-8-3-13-9-13-18V18l13-5z" fill="#ffffff" fill-opacity=".22" stroke="#fff" stroke-width="1.8"/>
+  <path d="M22 29l4 4 8-9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+{%- elif name == "badge_clock" -%}
+<svg viewBox="0 0 56 56" aria-hidden="true">
+  <defs><linearGradient id="ogk-bc" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38bdf8"/><stop offset="100%" stop-color="#6366f1"/></linearGradient></defs>
+  <rect width="56" height="56" rx="16" fill="url(#ogk-bc)"/>
+  <circle cx="28" cy="28" r="14" fill="#ffffff" fill-opacity=".2" stroke="#fff" stroke-width="2"/>
+  <path d="M28 20v9l6 3" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+{%- elif name == "badge_star" -%}
+<svg viewBox="0 0 56 56" aria-hidden="true">
+  <defs><linearGradient id="ogk-bst" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fbbf24"/><stop offset="100%" stop-color="#ea580c"/></linearGradient></defs>
+  <rect width="56" height="56" rx="16" fill="url(#ogk-bst)"/>
+  <path d="M28 13l4.6 9.3 10.3 1.5-7.4 7.2 1.7 10.2L28 36.4l-9.2 4.8 1.7-10.2-7.4-7.2 10.3-1.5z" fill="#fff"/>
+</svg>
+{%- elif name == "empty_devices" -%}
+<svg class="empty-art" viewBox="0 0 144 96" aria-hidden="true">
+  <defs><linearGradient id="ogk-ed" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#10b981"/><stop offset="100%" stop-color="#6366f1"/></linearGradient></defs>
+  <rect x="24" y="16" width="96" height="58" rx="11" fill="var(--surface-solid)" stroke="var(--brand-line)" stroke-width="1.6"/>
+  <rect x="33" y="25" width="78" height="40" rx="6" fill="var(--brand-soft)"/>
+  <path d="M14 79h116" stroke="var(--line-2)" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="72" cy="45" r="13" fill="url(#ogk-ed)"/>
+  <path d="M67 45h10M72 40v10" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+</svg>
+{%- elif name == "empty_requests" -%}
+<svg class="empty-art" viewBox="0 0 144 96" aria-hidden="true">
+  <defs><linearGradient id="ogk-er" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#10b981"/><stop offset="100%" stop-color="#06b6d4"/></linearGradient></defs>
+  <rect x="30" y="18" width="84" height="60" rx="14" fill="var(--surface-solid)" stroke="var(--brand-line)" stroke-width="1.6"/>
+  <path d="M30 52h24l8 10h20l8-10h24" fill="none" stroke="var(--brand)" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="72" cy="34" r="11" fill="url(#ogk-er)"/>
+  <path d="M67.5 34l3 3 6-6" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+{%- elif name == "empty_audit" -%}
+<svg class="empty-art" viewBox="0 0 144 96" aria-hidden="true">
+  <rect x="36" y="12" width="72" height="72" rx="14" fill="var(--surface-solid)" stroke="var(--brand-line)" stroke-width="1.6"/>
+  <line x1="50" x2="94" y1="34" y2="34" stroke="var(--brand)" stroke-width="3" stroke-linecap="round"/>
+  <line x1="50" x2="86" y1="48" y2="48" stroke="var(--line-2)" stroke-width="3" stroke-linecap="round"/>
+  <line x1="50" x2="76" y1="62" y2="62" stroke="var(--line-2)" stroke-width="3" stroke-linecap="round"/>
+</svg>
+{%- else -%}
+<svg class="empty-art" viewBox="0 0 144 96" aria-hidden="true">
+  <defs><linearGradient id="ogk-ec" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#10b981"/><stop offset="100%" stop-color="#6366f1"/></linearGradient></defs>
+  <circle cx="72" cy="40" r="22" fill="url(#ogk-ec)"/>
+  <path d="M72 30v20M62 40h20" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/>
+  <rect x="34" y="72" width="76" height="9" rx="4.5" fill="var(--line)"/>
+</svg>
+{%- endif -%}
+{%- endmacro %}

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "partials/bar_chart.html" import bar_chart %}
+{% from "partials/icons.html" import icon %}
 {% block title %}Báo cáo sử dụng: {{ child.name }} — OGK{% endblock %}
 {% block content %}
 {% set head_title = "Báo cáo sử dụng: " ~ child.name %}
@@ -12,59 +13,135 @@
   <a href="{{ rp }}?days=30" {% if days == 30 %}aria-current="page"{% endif %}>30 ngày</a>
 </div>
 
-<div class="grid grid-3 cards">
-  <div class="card stat">
-    <span class="stat-label">Tổng thời gian ({{ days }} ngày)</span>
-    <span class="stat-value">{{ total_min }} <small>phút</small></span>
+{% set blk_apps = report.blocked.apps %}
+{% set blk_doms = report.blocked.domains %}
+{% set blk_total = blk_apps + blk_doms %}
+<div class="grid grid-4 cards">
+  <div class="card stat tilt-card card-glow">
+    <div class="stat-top">
+      <span class="stat-label">Tổng thời gian ({{ days }} ngày)</span>
+      <span class="clay-ico clay-emerald">{{ icon("clock", 18) }}</span>
+    </div>
+    <span class="stat-value"><span data-countup="{{ total_min }}">{{ total_min }}</span> <small>phút</small></span>
   </div>
-  <div class="card stat">
-    <span class="stat-label">Số lần bị chặn</span>
-    <span class="stat-value">{{ report.blocked.apps + report.blocked.domains }}
-      <small>{{ report.blocked.apps }} ứng dụng · {{ report.blocked.domains }} trang web</small></span>
+  <div class="card stat tilt-card card-glow">
+    <div class="stat-top">
+      <span class="stat-label">Số lần bị chặn</span>
+      <span class="clay-ico clay-rose">{{ icon("shield", 18) }}</span>
+    </div>
+    <span class="stat-value"><span data-countup="{{ blk_total }}">{{ blk_total }}</span> <small>lần</small></span>
   </div>
-  <div class="card stat">
-    <span class="stat-label">Yêu cầu đang chờ</span>
-    <span class="stat-value">{{ report.pending_requests }}</span>
+  <div class="card stat tilt-card card-glow">
+    <div class="stat-top">
+      <span class="stat-label">Ứng dụng / Trang web</span>
+      <span class="clay-ico clay-indigo">{{ icon("globe", 18) }}</span>
+    </div>
+    <span class="stat-value" style="font-size:1.35rem;">{{ blk_apps }} <small>app</small> · {{ blk_doms }} <small>web</small></span>
+  </div>
+  <div class="card stat tilt-card card-glow">
+    <div class="stat-top">
+      <span class="stat-label">Yêu cầu đang chờ</span>
+      <span class="clay-ico clay-amber">{{ icon("inbox", 18) }}</span>
+    </div>
+    <span class="stat-value"><span data-countup="{{ report.pending_requests }}">{{ report.pending_requests }}</span></span>
   </div>
 </div>
 
-<div class="card">
-  <h2>Thời gian sử dụng theo ngày (phút)</h2>
-  {{ bar_chart(report.daily, "day", chart_max, "Theo ngày") }}
+<div class="card card-glow">
+  <div class="card-head">
+    <h2>{{ icon("chart", 18) }} Thời gian sử dụng theo ngày (phút)</h2>
+    <span class="muted" style="font-size:.82rem;">Đường đứt khúc: mức trung bình · Di chuột vào cột để xem chi tiết</span>
+  </div>
+  {{ bar_chart(report.daily, "day", chart_max, "Theo ngày", "", "emerald") }}
 </div>
 
-<div class="card" id="weekly-chart">
-  <h2>Thời gian sử dụng theo tuần (phút)</h2>
-  {{ bar_chart(report.weekly, "start", week_max, "Theo tuần") }}
+<div class="bento-12">
+  <div class="card card-glow span-8" id="weekly-chart">
+    <div class="card-head">
+      <h2>{{ icon("chart", 18) }} Thời gian sử dụng theo tuần (phút)</h2>
+      <span class="badge badge-info">Chu kỳ tuần ISO</span>
+    </div>
+    {{ bar_chart(report.weekly, "start", week_max, "Theo tuần", "", "indigo") }}
+  </div>
+
+  <div class="card card-glow span-4" style="display:flex;flex-direction:column;justify-content:space-between;">
+    <div>
+      <h2>{{ icon("shield", 17) }} Cơ cấu bảo vệ</h2>
+      <p class="muted" style="margin-bottom:10px;">Tỉ lệ ngăn chặn giữa ứng dụng và tên miền trong {{ days }} ngày.</p>
+    </div>
+    {% set d_circ = 251.3 %}
+    {% set app_len = (blk_apps / blk_total * d_circ) if blk_total > 0 else 0 %}
+    {% set dom_len = (blk_doms / blk_total * d_circ) if blk_total > 0 else 0 %}
+    <div style="display:flex;align-items:center;justify-content:center;gap:18px;margin:8px 0;">
+      <div class="ring-wrap" style="width:118px;height:118px;">
+        <svg viewBox="0 0 100 100" style="width:100%;height:100%;transform:rotate(-90deg);">
+          <circle cx="50" cy="50" r="40" fill="none" stroke="var(--line)" stroke-width="12"/>
+          {% if blk_total > 0 %}
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#6366f1" stroke-width="12"
+                    stroke-dasharray="{{ '%.1f' | format(app_len) }} {{ '%.1f' | format(d_circ) }}"/>
+            <circle cx="50" cy="50" r="40" fill="none" stroke="#10b981" stroke-width="12"
+                    stroke-dasharray="{{ '%.1f' | format(dom_len) }} {{ '%.1f' | format(d_circ) }}"
+                    stroke-dashoffset="-{{ '%.1f' | format(app_len) }}"/>
+          {% endif %}
+        </svg>
+        <div class="ring-center">
+          <b>{{ blk_total }}</b>
+          <span>lần chặn</span>
+        </div>
+      </div>
+      <div style="display:grid;gap:8px;font-size:.86rem;">
+        <div><span class="badge badge-info">Ứng dụng: {{ blk_apps }}</span></div>
+        <div><span class="badge badge-ok">Trang web: {{ blk_doms }}</span></div>
+      </div>
+    </div>
+  </div>
 </div>
 
 <div class="grid grid-2 cards">
-  <div class="card">
-    <h2>Top 10 ứng dụng</h2>
+  <div class="card card-glow">
+    <div class="card-head" style="margin-bottom:8px;">
+      <h2><span class="clay-ico clay-indigo" style="width:30px;height:30px;border-radius:9px;">{{ icon("laptop", 15) }}</span> Top 10 ứng dụng</h2>
+    </div>
     {% if report.top_apps %}
-      <table>
-        <thead><tr><th>Ứng dụng</th><th style="text-align:right;">Thời gian</th></tr></thead>
-        <tbody>
-          {% for a in report.top_apps %}
-            <tr><td><code>{{ a.name }}</code></td><td class="num" style="text-align:right;">{{ a.minutes }} phút</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      {% set max_app = (report.top_apps | map(attribute='minutes') | max) or 1 %}
+      <ul class="rank">
+        {% for a in report.top_apps %}
+          <li>
+            <div class="rank-row">
+              <span class="rank-name">
+                <span class="medal {% if loop.index <= 3 %}medal-{{ loop.index }}{% endif %}">{{ loop.index }}</span>
+                <code>{{ a.name }}</code>
+              </span>
+              <span class="num muted"><strong>{{ a.minutes }}</strong> phút</span>
+            </div>
+            <div class="mini-bar"><i style="width:{{ [100, (a.minutes * 100 / max_app) | round] | min }}%;"></i></div>
+          </li>
+        {% endfor %}
+      </ul>
     {% else %}
       <div class="empty">Chưa có dữ liệu ứng dụng.</div>
     {% endif %}
   </div>
-  <div class="card">
-    <h2>Top 10 tên miền</h2>
+  <div class="card card-glow">
+    <div class="card-head" style="margin-bottom:8px;">
+      <h2><span class="clay-ico clay-emerald" style="width:30px;height:30px;border-radius:9px;">{{ icon("globe", 15) }}</span> Top 10 tên miền</h2>
+    </div>
     {% if report.top_domains %}
-      <table>
-        <thead><tr><th>Tên miền</th><th style="text-align:right;">Lượt truy vấn</th></tr></thead>
-        <tbody>
-          {% for d in report.top_domains %}
-            <tr><td>{{ d.domain }}</td><td class="num" style="text-align:right;">{{ d.count }}</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      {% set max_dom = (report.top_domains | map(attribute='count') | max) or 1 %}
+      <ul class="rank">
+        {% for d in report.top_domains %}
+          <li>
+            <div class="rank-row">
+              <span class="rank-name">
+                <span class="medal {% if loop.index <= 3 %}medal-{{ loop.index }}{% endif %}">{{ loop.index }}</span>
+                <span>{{ d.domain }}</span>
+              </span>
+              <span class="num muted"><strong>{{ d.count }}</strong> lượt</span>
+            </div>
+            <div class="mini-bar"><i style="width:{{ [100, (d.count * 100 / max_dom) | round] | min }}%;background:linear-gradient(90deg,#6366f1,#06b6d4);"></i></div>
+          </li>
+        {% endfor %}
+      </ul>
     {% else %}
       <div class="empty">Chưa có dữ liệu tên miền.</div>
     {% endif %}

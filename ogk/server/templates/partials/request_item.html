@@ -1,10 +1,13 @@
-<div class="card" id="request-{{ req.id }}" style="margin-bottom:12px;">
+{% from "partials/icons.html" import icon %}
+<div class="card card-glow tilt-card req-card req-{{ req.status }}" id="request-{{ req.id }}" style="margin-bottom:14px;">
   <div class="card-head" style="margin-bottom:6px;">
     <div class="who" style="gap:12px;">
-      <div class="avatar avatar-sm" style="font-size:1.1rem;{% if req.kind != 'more_time' %}background:var(--warn-soft);{% endif %}" aria-hidden="true">{% if req.kind == "more_time" %}⏱️{% else %}🔓{% endif %}</div>
+      <div class="clay-ico {% if req.kind == 'more_time' %}clay-indigo{% else %}clay-amber{% endif %}" aria-hidden="true">
+        {% if req.kind == "more_time" %}{{ icon("clock", 18) }}{% else %}{{ icon("unlock", 18) }}{% endif %}
+      </div>
       <div>
-        <strong>{% if req.kind == "more_time" %}Xin thêm giờ{% else %}Xin mở chặn: {{ req.subject }}{% endif %}</strong>
-        <div class="muted num">{{ req.created_at | vn_time }}</div>
+        <strong>{% if req.kind == "more_time" %}Xin thêm giờ{% else %}Xin mở chặn: <code>{{ req.subject }}</code>{% endif %}</strong>
+        <div class="muted num" style="font-size:.82rem;">{{ req.created_at | vn_time }}</div>
       </div>
     </div>
     <div>
@@ -17,18 +20,22 @@
       {% endif %}
     </div>
   </div>
-  {% if req.note %}<p style="margin:10px 0 4px;padding:10px 14px;background:var(--surface-2);border-radius:10px;border:1px solid var(--line);">Lời nhắn của con: {{ req.note }}</p>{% endif %}
-  {% if req.response %}<p class="muted" style="margin:8px 0 0;">Phản hồi: {{ req.response }}</p>{% endif %}
+  {% if req.note %}<p class="quote">Lời nhắn của con: {{ req.note }}</p>{% endif %}
+  {% if req.response %}<p class="muted" style="margin:8px 0 0;">Phản hồi: <strong>{{ req.response }}</strong></p>{% endif %}
 
   {% if req.status == "pending" and not is_child_view %}
     <form hx-post="/web/requests/{{ req.id }}/decide" hx-target="#request-{{ req.id }}" hx-swap="outerHTML"
           class="row-actions" style="margin-top:14px;">
-      <input type="text" name="response" placeholder="Lời nhắn phản hồi (tùy chọn)" style="max-width:300px;flex:1 1 200px;">
+      <input type="text" name="response" placeholder="Lời nhắn phản hồi (tùy chọn)" style="max-width:290px;flex:1 1 200px;">
       {% if req.kind == "more_time" %}
-        <input type="number" name="minutes" value="15" min="1" max="240" style="width:90px;" title="Số phút thêm" aria-label="Số phút thêm">
+        <input type="number" name="minutes" value="15" min="1" max="240" style="width:84px;" title="Số phút thêm" aria-label="Số phút thêm">
+        {% for mins in (10, 15, 30, 60) %}
+          <button type="button" class="btn btn-xs btn-outline chip {% if mins == 15 %}chip-active{% endif %}"
+                  onclick="ogkPickMinutes(this, {{ mins }})">+{{ mins }}p</button>
+        {% endfor %}
       {% endif %}
-      <button type="submit" name="approve" value="true" class="btn">Duyệt</button>
-      <button type="submit" name="approve" value="false" class="btn btn-danger">Từ chối</button>
+      <button type="submit" name="approve" value="true" class="btn btn-sm" onclick="ogkBurst(this)">{{ icon("check", 14) }} Duyệt</button>
+      <button type="submit" name="approve" value="false" class="btn btn-sm btn-danger">Từ chối</button>
     </form>
   {% endif %}
 </div>

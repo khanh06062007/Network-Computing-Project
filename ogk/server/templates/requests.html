@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/illustrations.html" import art %}
 {% block title %}Yêu cầu của {{ child.name }} — OGK{% endblock %}
 {% block content %}
 {% set head_title = "Yêu cầu của " ~ child.name %}
@@ -17,6 +18,10 @@
     {% include "partials/request_item.html" %}
   {% endfor %}
 {% else %}
-  <div class="card empty"><strong>Chưa có yêu cầu nào.</strong>Khi con bấm "Xin thêm giờ" hoặc "Bị chặn nhầm", yêu cầu sẽ hiện ở đây.</div>
+  <div class="card empty">
+    {{ art("empty_requests") }}
+    <strong>Chưa có yêu cầu nào.</strong>
+    Khi con bấm "Xin thêm giờ" hoặc "Bị chặn nhầm", yêu cầu sẽ hiện ở đây.
+  </div>
 {% endif %}
 {% endblock %}

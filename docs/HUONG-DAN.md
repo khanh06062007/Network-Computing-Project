@@ -83,13 +83,17 @@ Sau khi đăng nhập, bạn thấy danh sách các con. Một phụ huynh có t
 
 ### 3.3. Trang chi tiết của một trẻ
 
-Đây là trang dùng nhiều nhất. Từ trên xuống:
+Đây là trang dùng nhiều nhất. Trên màn hình rộng, **thanh bên trái** liệt kê các con (chấm xanh = có máy đang trực tuyến) và các mục quản lý; trên điện thoại thanh này ẩn đi, dùng dải thẻ phía trên. Từ trên xuống:
 
-- **Thanh nút trên cùng:** Sửa chính sách · Yêu cầu (số đỏ là yêu cầu đang chờ) · Báo cáo · Nhật ký · Góc của trẻ.
-- **Ghép thiết bị mới:** tạo mã 8 ký tự để ghép máy của trẻ.
+- **Dải thẻ:** Tổng quan · Chính sách · Yêu cầu (số cam là yêu cầu đang chờ) · Báo cáo · Nhật ký · Góc của trẻ.
+- **Trung tâm điều khiển nhanh:** vòng % hạn mức hôm nay, số phút đã dùng, và các nút **Khóa hết**, **Mở hết**, **+15p tất cả** cho mọi máy của con.
+- **Bốn ô tóm tắt:** số máy đang hoạt động, thời lượng hôm nay, yêu cầu chờ phản hồi, trạng thái lá chắn (Đang bảo vệ / Cần kiểm tra khi tray bị tắt / Chưa ghép máy).
+- **Danh sách thiết bị:** trạng thái trực tuyến, chính sách đang áp, số phút đã dùng hôm nay; nút **Khóa**, **Mở**, **+15 phút**, **Gỡ thiết bị** cho từng máy.
+- **Ghép thiết bị mới:** tạo mã 8 ký tự để ghép máy của trẻ (có nút sao chép).
 - **Mật khẩu xem cho trẻ:** cho trẻ tự đăng nhập xem báo cáo của mình (chỉ đọc).
-- **Thiết bị của trẻ:** trạng thái trực tuyến, chính sách đang áp, số phút đã dùng hôm nay; nút **Khóa**, **Mở**, **+15 phút**, **Gỡ thiết bị**.
 - **Vùng dữ liệu riêng tư:** nút xóa toàn bộ dữ liệu của con.
+
+Nút mặt trăng ở góc trên bên phải bật **chế độ tối**; trình duyệt nhớ lựa chọn này.
 
 ![Trang chi tiết trẻ](img/web-chi-tiet-tre.png)
 

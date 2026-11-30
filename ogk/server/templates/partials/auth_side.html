@@ -1,10 +1,12 @@
-<aside class="auth-side">
-  <div class="eyebrow" style="color:#8fd1b5;">Dành cho phụ huynh</div>
+{% from "partials/illustrations.html" import art %}
+<aside class="auth-side parallax-scene">
+  <div class="eyebrow" style="color:#6ee7b7;">Dành cho phụ huynh</div>
   <h2>Công cụ đồng hành, không phải phần mềm theo dõi lén.</h2>
   <p>Đặt giờ dùng máy, lọc trang web và ứng dụng cho con, trẻ luôn biết luật và có thể xin thêm giờ.</p>
+  {{ art("auth_parent") }}
   <ul>
     <li>Hạn mức theo ngày, lịch 30 phút một ô, cảnh báo trước khi khóa.</li>
-    <li>Lọc tên miền, SafeSearch, chặn ứng dụng theo mã băm.</li>
+    <li>Lọc tên miền, SafeSearch, chặn ứng dụng theo mã băm SHA-256.</li>
     <li>Không đọc tin nhắn, không chụp màn hình, không gửi dữ liệu cho bên thứ ba.</li>
   </ul>
 </aside>

@@ -1,21 +1,30 @@
 {% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
 {% block title %}Đăng ký phụ huynh — OGK{% endblock %}
 {% block content %}
 <div class="auth">
   {% include "partials/auth_side.html" %}
   <section class="auth-main">
+    <div class="seg auth-switch" role="navigation" aria-label="Chọn chế độ đăng nhập">
+      <a href="/web/login">Phụ huynh</a>
+      <a href="/web/register" aria-current="page">Đăng ký</a>
+      <a href="/web/child-login">Góc của trẻ</a>
+    </div>
     <h1>Đăng ký tài khoản phụ huynh</h1>
-    <p class="muted">Một tài khoản quản lý được nhiều hồ sơ trẻ và nhiều máy.</p>
+    <p class="muted">Một tài khoản quản lý được nhiều hồ sơ trẻ và nhiều thiết bị Windows.</p>
     <form method="post" action="/web/register" class="grid">
       <div>
         <label for="email">Email</label>
-        <input id="email" type="email" name="email" value="{{ email|default('') }}" required autocomplete="email">
+        <input id="email" type="email" name="email" value="{{ email|default('') }}" required autocomplete="email" placeholder="phuhuynh@example.com">
       </div>
       <div>
         <label for="password">Mật khẩu (tối thiểu 10 ký tự)</label>
-        <input id="password" type="password" name="password" minlength="10" required autocomplete="new-password">
+        <div class="input-pw">
+          <input id="password" type="password" name="password" minlength="10" required autocomplete="new-password">
+          <button type="button" class="pw-toggle" onclick="ogkTogglePw(this)" title="Hiện/ẩn mật khẩu" aria-label="Hiện hoặc ẩn mật khẩu">{{ icon("eye", 16) }}</button>
+        </div>
       </div>
-      <button type="submit" class="btn btn-lg btn-block">Tạo tài khoản</button>
+      <button type="submit" class="btn btn-lg btn-hero btn-block">Tạo tài khoản</button>
     </form>
     <p class="muted" style="margin-top:20px;">
       Đã có tài khoản? <a href="/web/login">Quay lại đăng nhập</a>

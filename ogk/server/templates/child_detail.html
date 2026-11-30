@@ -1,75 +1,160 @@
 {% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
 {% block title %}{{ child.name }} — Chi tiết{% endblock %}
 {% block content %}
 <div class="page-head">
   <div class="who">
-    <div class="avatar">{{ child.name[:1] | upper }}</div>
+    <div class="avatar av-{{ child.id % 5 }}">{{ child.name[:1] | upper }}</div>
     <div>
       <div class="eyebrow"><a href="/web/children">Danh sách trẻ</a></div>
       <h1>{{ child.name }}</h1>
-      <p class="meta">Mã trẻ: #{{ child.id }} · Năm sinh: {{ child.birth_year }} · Chính sách v{{ policy_version }}</p>
+      <p class="meta">Mã trẻ #{{ child.id }} · Năm sinh {{ child.birth_year }} · Chính sách <span class="badge badge-info">v{{ policy_version }}</span></p>
     </div>
   </div>
-  <a class="btn" href="/web/children/{{ child.id }}/policy">Sửa chính sách</a>
+  <a class="btn btn-hero" href="/web/children/{{ child.id }}/policy">{{ icon("sliders", 16) }} Sửa chính sách</a>
 </div>
 {% include "partials/child_tabs.html" %}
 
 {% set paused = devices | rejectattr("revoked_at") | selectattr("last_status", "equalto", "paused") | list %}
 {% if paused %}
   <div class="alert alert-err">
-    <span class="badge badge-danger">Cảnh báo</span>
-    Tray bị tắt — đang tạm dừng áp luật trên thiết bị
-    {% for d in paused %}#{{ d.id }}{% if not loop.last %}, {% endif %}{% endfor %}.
+    <span class="badge badge-danger badge-pulse">Cảnh báo</span>
+    <span>Tray bị tắt — đang tạm dừng áp luật trên thiết bị
+    {% for d in paused %}<strong>#{{ d.id }}</strong>{% if not loop.last %}, {% endif %}{% endfor %}.</span>
   </div>
 {% endif %}
 
-<div class="card">
-  <div class="card-head">
-    <div>
-      <h2>Thiết bị của trẻ</h2>
-      <p class="muted" style="margin:0;">Lệnh tới máy trong vài giây khi thiết bị trực tuyến.</p>
+{% set c_pct = today_pct | default(0) %}
+{% set c_circ = 301.6 %}
+{% set c_off = c_circ * (1 - c_pct / 100) %}
+<div class="bento-12">
+  <div class="card cockpit-hero span-5 tilt-card card-glow">
+    <div class="card-head" style="margin-bottom:4px;">
+      <span class="eyebrow" style="color:#6ee7b7;margin:0;">Trung tâm điều khiển nhanh</span>
+      {% if online_count | default(0) > 0 %}
+        <span class="badge badge-ok">{{ online_count }} trực tuyến</span>
+      {% else %}
+        <span class="badge badge-muted">Chờ kết nối</span>
+      {% endif %}
     </div>
+
+    <div style="display:flex;align-items:center;gap:18px;">
+      <div class="ring-wrap" style="width:106px;height:106px;" aria-hidden="true">
+        <svg class="ring-svg" viewBox="0 0 120 120">
+          <defs>
+            <linearGradient id="ogk-ring-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#34d399"/>
+              <stop offset="55%" stop-color="#22d3ee"/>
+              <stop offset="100%" stop-color="#818cf8"/>
+            </linearGradient>
+          </defs>
+          <circle class="ring-track" cx="60" cy="60" r="48"/>
+          <circle class="ring-fill" cx="60" cy="60" r="48" style="--ring-to:{{ '%.1f' | format(c_off) }};"
+                  stroke-dasharray="{{ c_circ }}" stroke-dashoffset="{{ '%.1f' | format(c_off) }}"/>
+        </svg>
+        <div class="ring-center">
+          <b data-countup="{{ c_pct }}" data-suffix="%">{{ c_pct }}%</b>
+          <span>hạn mức</span>
+        </div>
+      </div>
+      <div>
+        <div class="stat-label">Đã sử dụng hôm nay</div>
+        <div class="stat-value" style="color:#fff;"><span data-countup="{{ today_used_min | default(0) }}">{{ today_used_min | default(0) }}</span> <small>/ {{ today_quota_min | default(0) }}p</small></div>
+        <p class="muted" style="margin:6px 0 0;font-size:.83rem;">Lệnh khẩn tới máy qua WebSocket trong vài giây.</p>
+      </div>
+    </div>
+
     {% if devices %}
       <div class="row-actions">
         <button type="button" class="btn btn-sm btn-danger"
                 hx-post="/web/children/{{ child.id }}/command-all"
                 hx-vals='{"kind":"lock","arg":"0"}'
-                hx-target="#devices-section" hx-swap="outerHTML">Khóa tất cả</button>
+                hx-target="#devices-section" hx-swap="outerHTML">{{ icon("lock", 14) }} Khóa hết</button>
         <button type="button" class="btn btn-sm btn-ok"
                 hx-post="/web/children/{{ child.id }}/command-all"
                 hx-vals='{"kind":"unlock","arg":"0"}'
-                hx-target="#devices-section" hx-swap="outerHTML">Mở tất cả</button>
+                hx-target="#devices-section" hx-swap="outerHTML">{{ icon("unlock", 14) }} Mở hết</button>
         <button type="button" class="btn btn-sm btn-warn"
                 hx-post="/web/children/{{ child.id }}/command-all"
                 hx-vals='{"kind":"add_time","arg":"15"}'
-                hx-target="#devices-section" hx-swap="outerHTML">+15 phút tất cả</button>
+                hx-target="#devices-section" hx-swap="outerHTML">{{ icon("clock", 14) }} +15p tất cả</button>
       </div>
     {% endif %}
+  </div>
+
+  <div class="span-7 bento-2x2">
+    <div class="card stat tilt-card card-glow">
+      <div class="stat-top">
+        <span class="stat-label">Thiết bị đang hoạt động</span>
+        <span class="clay-ico clay-emerald">{{ icon("laptop", 19) }}</span>
+      </div>
+      <span class="stat-value"><span data-countup="{{ online_count | default(0) }}">{{ online_count | default(0) }}</span> <small>/ {{ active_count | default(0) }} máy</small></span>
+    </div>
+    <div class="card stat tilt-card card-glow">
+      <div class="stat-top">
+        <span class="stat-label">Tổng thời lượng hôm nay</span>
+        <span class="clay-ico clay-indigo">{{ icon("clock", 19) }}</span>
+      </div>
+      <span class="stat-value"><span data-countup="{{ today_used_min | default(0) }}">{{ today_used_min | default(0) }}</span> <small>phút</small></span>
+    </div>
+    <a href="/web/children/{{ child.id }}/requests" class="card stat tilt-card card-glow" style="color:inherit;text-decoration:none;">
+      <div class="stat-top">
+        <span class="stat-label">Yêu cầu chờ phản hồi</span>
+        <span class="clay-ico clay-amber">{{ icon("inbox", 19) }}</span>
+      </div>
+      <span class="stat-value"><span data-countup="{{ pending_count | default(0) }}">{{ pending_count | default(0) }}</span> <small>{% if pending_count %}cần duyệt →{% else %}đã xong hết{% endif %}</small></span>
+    </a>
+    <div class="card stat tilt-card card-glow">
+      <div class="stat-top">
+        <span class="stat-label">Lá chắn DNS &amp; Ứng dụng</span>
+        <span class="clay-ico {% if paused %}clay-rose{% else %}clay-cyan{% endif %}">{{ icon("shield", 19) }}</span>
+      </div>
+      <span class="stat-value" style="font-size:1.35rem;">{% if paused %}Cần kiểm tra{% elif not active_count %}Chưa ghép máy{% else %}Đang bảo vệ{% endif %} <small>· Ed25519 v{{ policy_version }}</small></span>
+    </div>
+  </div>
+</div>
+
+<div class="card card-glow">
+  <div class="card-head">
+    <div>
+      <h2>{{ icon("laptop", 18) }} Danh sách thiết bị</h2>
+      <p class="muted" style="margin:2px 0 0;">Quản lý từng máy Windows đã ghép đôi với hồ sơ của {{ child.name }}.</p>
+    </div>
   </div>
   {% include "partials/devices_list.html" %}
 </div>
 
 <div class="grid grid-2 cards">
-  <div class="card">
-    <h2>Ghép thiết bị mới</h2>
+  <div class="card card-glow">
+    <div class="card-head" style="margin-bottom:8px;">
+      <h2><span class="clay-ico clay-cyan" style="width:32px;height:32px;border-radius:10px;">{{ icon("zap", 16) }}</span> Ghép thiết bị mới</h2>
+    </div>
     <p class="muted">Tạo mã 8 ký tự (hiệu lực 10 phút) để nhập vào ứng dụng trên máy Windows của trẻ.</p>
     <button type="button" class="btn" hx-post="/web/children/{{ child.id }}/enroll-codes"
-            hx-target="#enroll-code-box" hx-swap="innerHTML">Tạo mã ghép 8 ký tự</button>
+            hx-target="#enroll-code-box" hx-swap="innerHTML">{{ icon("plus", 15) }} Tạo mã ghép 8 ký tự</button>
     <div id="enroll-code-box" style="margin-top:14px;">
       {% if enroll_code %}
-        <div class="code-box">{{ enroll_code }}</div>
+        <div class="code-wrap">
+          <div class="code-box">{{ enroll_code }}</div>
+          <button type="button" class="btn btn-sm btn-outline" onclick="ogkCopyText(this, '{{ enroll_code }}')">{{ icon("copy", 14) }} Sao chép</button>
+        </div>
       {% endif %}
     </div>
   </div>
 
-  <div class="card">
-    <h2>Mật khẩu xem cho trẻ</h2>
+  <div class="card card-glow">
+    <div class="card-head" style="margin-bottom:8px;">
+      <h2><span class="clay-ico clay-indigo" style="width:32px;height:32px;border-radius:10px;">{{ icon("key", 16) }}</span> Mật khẩu xem cho trẻ</h2>
+    </div>
     <p class="muted">Cho phép trẻ đăng nhập xem trang "Hôm nay em đã dùng gì" (chỉ đọc, không sửa được luật).</p>
     <form method="post" action="/web/children/{{ child.id }}/child-access" class="grid">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div>
         <label for="child_pw">Mật khẩu mới (≥ 6 ký tự)</label>
-        <input id="child_pw" type="password" name="password" minlength="6" required>
+        <div class="input-pw">
+          <input id="child_pw" type="password" name="password" minlength="6" required>
+          <button type="button" class="pw-toggle" onclick="ogkTogglePw(this)" title="Hiện/ẩn mật khẩu" aria-label="Hiện hoặc ẩn mật khẩu">{{ icon("eye", 16) }}</button>
+        </div>
       </div>
       <div><button type="submit" class="btn btn-outline">Lưu mật khẩu xem</button></div>
     </form>
@@ -77,12 +162,12 @@
 </div>
 
 <div class="card card-danger">
-  <h2>Vùng dữ liệu riêng tư</h2>
+  <h2>{{ icon("trash", 18) }} Vùng dữ liệu riêng tư</h2>
   <p class="muted">Xóa toàn bộ lịch sử hoạt động, yêu cầu và thời lượng đã lưu của {{ child.name }}, đồng thời gửi lệnh xóa bộ nhớ đệm trên các thiết bị.</p>
   <form hx-post="/web/children/{{ child.id }}/delete-data"
         hx-confirm="Xác nhận xóa toàn bộ dữ liệu hoạt động của {{ child.name }}?">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit" class="btn btn-danger">Xóa toàn bộ dữ liệu của con tôi</button>
+    <button type="submit" class="btn btn-danger">{{ icon("trash", 15) }} Xóa toàn bộ dữ liệu của con tôi</button>
   </form>
 </div>
 {% endblock %}

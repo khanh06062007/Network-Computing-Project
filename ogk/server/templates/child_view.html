@@ -1,74 +1,155 @@
 {% extends "base.html" %}
 {% from "partials/bar_chart.html" import bar_chart %}
+{% from "partials/icons.html" import icon %}
+{% from "partials/illustrations.html" import art %}
 {% block title %}Hôm nay em đã dùng gì — {{ child.name }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div class="who">
-    <div class="avatar">{{ child.name[:1] | upper }}</div>
+    <div class="avatar av-{{ child.id % 5 }}">{{ child.name[:1] | upper }}</div>
     <div>
-      <div class="eyebrow">Góc của trẻ</div>
+      <div class="eyebrow">{{ icon("star", 13) }} Góc của trẻ · Không gian minh bạch</div>
       <h1>Hôm nay em đã dùng gì</h1>
-      <p class="meta">Chào {{ child.name }}! Đây là tóm tắt thời gian dùng máy tính của em.</p>
+      <p class="meta">Chào {{ child.name }}! Cùng xem năng lượng sử dụng máy tính hôm nay của em nhé.</p>
     </div>
   </div>
   <div class="row-actions">
-    <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}/audit">📜 Nhật ký thay đổi luật</a>
-    <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}/requests">🙋 Yêu cầu của con</a>
+    <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}/audit">{{ icon("history", 14) }} Nhật ký thay đổi luật</a>
+    <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}/requests">{{ icon("inbox", 14) }} Yêu cầu của con</a>
     {% if not is_child_view %}
-      <a class="btn btn-sm" href="/web/children/{{ child.id }}">Trang phụ huynh</a>
+      <a class="btn btn-sm btn-hero" href="/web/children/{{ child.id }}">Trang phụ huynh</a>
     {% endif %}
   </div>
 </div>
 
-<div class="card" style="padding:26px 26px 22px;">
-  <div class="card-head" style="align-items:flex-end;">
-    <div class="stat">
-      <span class="stat-label">Hôm nay em đã dùng</span>
-      <span class="stat-value" style="font-size:2.6rem;">{{ used_min }} <small>/ {{ quota_min }} phút</small></span>
+{% set ring_circ = 301.6 %}
+{% set ring_offset = ring_circ * (1 - pct / 100) %}
+<div class="card kids-hero tilt-card card-glow">
+  <div class="ring-wrap" aria-hidden="true">
+    <svg class="ring-svg" viewBox="0 0 120 120">
+      <defs>
+        <linearGradient id="ogk-ring-grad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#34d399"/>
+          <stop offset="55%" stop-color="#06b6d4"/>
+          <stop offset="100%" stop-color="#6366f1"/>
+        </linearGradient>
+      </defs>
+      <circle class="ring-track" cx="60" cy="60" r="48"/>
+      <circle class="ring-fill {% if remaining_min <= 0 %}warn{% endif %}" cx="60" cy="60" r="48"
+              style="--ring-to:{{ '%.1f' | format(ring_offset) }};"
+              stroke-dasharray="{{ ring_circ }}" stroke-dashoffset="{{ '%.1f' | format(ring_offset) }}"/>
+    </svg>
+    <div class="ring-center">
+      <b data-countup="{{ pct }}" data-suffix="%">{{ pct }}%</b>
+      <span>năng lượng</span>
     </div>
-    {% if remaining_min > 0 %}
-      <span class="badge badge-ok" style="font-size:.86rem;padding:5px 14px;">Còn {{ remaining_min }} phút</span>
-    {% else %}
-      <span class="badge badge-warn" style="font-size:.86rem;padding:5px 14px;">Đã hết giờ hôm nay</span>
-    {% endif %}
   </div>
-  <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ pct }}">
-    <div class="progress-bar" style="width:{{ pct }}%;{% if remaining_min <= 0 %}background:var(--warn);{% endif %}"></div>
+
+  <div style="flex:1;min-width:220px;">
+    <div class="card-head" style="align-items:flex-end;margin-bottom:10px;">
+      <div class="stat">
+        <span class="stat-label">Hôm nay em đã dùng</span>
+        <span class="stat-value" style="font-size:2.45rem;"><span data-countup="{{ used_min }}">{{ used_min }}</span> <small>/ {{ quota_min }} phút</small></span>
+      </div>
+      {% if remaining_min > 0 %}
+        <span class="badge badge-ok" style="font-size:.86rem;padding:5px 14px;">Còn {{ remaining_min }} phút</span>
+      {% else %}
+        <span class="badge badge-warn" style="font-size:.86rem;padding:5px 14px;">Đã hết giờ hôm nay</span>
+      {% endif %}
+    </div>
+    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ pct }}">
+      <div class="progress-bar" style="width:{{ pct }}%;{% if remaining_min <= 0 %}background:var(--warn);{% endif %}"></div>
+    </div>
+    <p class="muted" style="margin:12px 0 0;">
+      {% if remaining_min > 0 %}
+        Tuyệt lắm! Em còn khoảng <strong>{{ remaining_min }} phút</strong> hôm nay. Nhớ nghỉ mắt mỗi 30 phút nhé!
+      {% else %}
+        Em đã dùng hết năng lượng hôm nay rồi. Khi cần học bài, em có thể gửi lời nhắn xin thêm giờ cho bố/mẹ.
+      {% endif %}
+    </p>
   </div>
-  <p class="muted" style="margin:12px 0 0;">
-    {% if remaining_min > 0 %}
-      ✨ Em còn khoảng <strong>{{ remaining_min }} phút</strong> hôm nay.
-    {% else %}
-      ⏰ Em đã dùng hết thời gian cho phép hôm nay rồi!
-    {% endif %}
-  </p>
+  {% if remaining_min > 0 %}{{ art("child_mascot_ok") }}{% else %}{{ art("child_mascot_rest") }}{% endif %}
 </div>
 
-<div class="card">
-  <h2>📊 7 ngày gần đây của em</h2>
-  {{ bar_chart(rep_week.daily, "day", chart_max, "7 ngày gần đây", "p") }}
+<div class="trophy-shelf">
+  <button type="button" class="card sticker-card card-glow" style="text-align:left;width:100%;" onclick="ogkBurst(this)">
+    {{ art("badge_shield") }}
+    <div>
+      <strong>Lá chắn an toàn</strong>
+      <div class="muted" style="font-size:.82rem;">Đã chặn {{ rep_today.blocked.apps + rep_today.blocked.domains }} nội dung chưa phù hợp</div>
+    </div>
+  </button>
+  <button type="button" class="card sticker-card card-glow" style="text-align:left;width:100%;" onclick="ogkBurst(this)">
+    {{ art("badge_clock") }}
+    <div>
+      <strong>Nhịp độ hợp lý</strong>
+      <div class="muted" style="font-size:.82rem;">{% if remaining_min > 0 %}Đang giữ trong hạn mức ngày{% else %}Đã hoàn thành thời gian ngày{% endif %}</div>
+    </div>
+  </button>
+  <button type="button" class="card sticker-card card-glow" style="text-align:left;width:100%;" onclick="ogkBurst(this)">
+    {{ art("badge_star") }}
+    <div>
+      <strong>Minh bạch mỗi ngày</strong>
+      <div class="muted" style="font-size:.82rem;">Mọi thay đổi luật đều công khai</div>
+    </div>
+  </button>
+</div>
+
+<div class="card card-glow">
+  <div class="card-head">
+    <h2>{{ icon("chart", 18) }} 7 ngày gần đây của em</h2>
+    <span class="muted" style="font-size:.82rem;">Di chuột vào từng cột để xem số phút</span>
+  </div>
+  {{ bar_chart(rep_week.daily, "day", chart_max, "7 ngày gần đây", "p", "emerald") }}
 </div>
 
 <div class="grid grid-2 cards">
-  <div class="card">
-    <h2>📱 Ứng dụng dùng nhiều hôm nay</h2>
+  <div class="card card-glow">
+    <div class="card-head" style="margin-bottom:8px;">
+      <h2><span class="clay-ico clay-indigo" style="width:30px;height:30px;border-radius:9px;">{{ icon("laptop", 15) }}</span> Ứng dụng dùng nhiều hôm nay</h2>
+    </div>
     {% if rep_today.top_apps %}
+      {% set max_app = (rep_today.top_apps | map(attribute='minutes') | max) or 1 %}
       <ul class="rank">
         {% for a in rep_today.top_apps %}
-          <li><strong>{{ a.name }}</strong><span class="num muted">{{ a.minutes }} phút</span></li>
+          <li>
+            <div class="rank-row">
+              <span class="rank-name">
+                <span class="medal {% if loop.index <= 3 %}medal-{{ loop.index }}{% endif %}">{{ loop.index }}</span>
+                <strong>{{ a.name }}</strong>
+              </span>
+              <span class="num muted">{{ a.minutes }} phút</span>
+            </div>
+            <div class="mini-bar"><i style="width:{{ [100, (a.minutes * 100 / max_app) | round] | min }}%;"></i></div>
+          </li>
         {% endfor %}
       </ul>
     {% else %}
       <div class="empty">Hôm nay chưa ghi nhận ứng dụng nào.</div>
     {% endif %}
   </div>
-  <div class="card">
-    <h2>🌐 Trang web &amp; Lần được bảo vệ</h2>
-    <p style="padding:10px 14px;background:var(--brand-soft);border-radius:10px;color:var(--brand-ink);">🛡️ Đã chặn <strong>{{ rep_today.blocked.apps }}</strong> ứng dụng và <strong>{{ rep_today.blocked.domains }}</strong> trang web chưa phù hợp hôm nay.</p>
+  <div class="card card-glow">
+    <div class="card-head" style="margin-bottom:8px;">
+      <h2><span class="clay-ico clay-emerald" style="width:30px;height:30px;border-radius:9px;">{{ icon("shield", 15) }}</span> Trang web &amp; Lần được bảo vệ</h2>
+    </div>
+    <div class="alert alert-ok" style="margin-bottom:10px;">
+      {{ icon("shield", 17) }}
+      <span>Đã chặn <strong>{{ rep_today.blocked.apps }}</strong> ứng dụng và <strong>{{ rep_today.blocked.domains }}</strong> trang web chưa phù hợp hôm nay.</span>
+    </div>
     {% if rep_today.top_domains %}
+      {% set max_dom = (rep_today.top_domains[:5] | map(attribute='count') | max) or 1 %}
       <ul class="rank">
         {% for d in rep_today.top_domains[:5] %}
-          <li><span>{{ d.domain }}</span><span class="num muted">{{ d.count }} lượt</span></li>
+          <li>
+            <div class="rank-row">
+              <span class="rank-name">
+                <span class="medal {% if loop.index <= 3 %}medal-{{ loop.index }}{% endif %}">{{ loop.index }}</span>
+                <span>{{ d.domain }}</span>
+              </span>
+              <span class="num muted">{{ d.count }} lượt</span>
+            </div>
+            <div class="mini-bar"><i style="width:{{ [100, (d.count * 100 / max_dom) | round] | min }}%;background:linear-gradient(90deg,#6366f1,#06b6d4);"></i></div>
+          </li>
         {% endfor %}
       </ul>
     {% endif %}
