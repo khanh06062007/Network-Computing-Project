@@ -1,23 +1,15 @@
 {% extends "base.html" %}
 {% block title %}Yêu cầu của {{ child.name }} — OGK{% endblock %}
 {% block content %}
-<div class="card">
-  <div class="row-actions" style="justify-content:space-between;">
-    <div>
-      <h1 style="margin-bottom:4px;">Yêu cầu của {{ child.name }}</h1>
-      <div class="row-actions">
-        <a class="btn btn-sm {% if not status_filter %}{% else %}btn-outline{% endif %}" href="/web/children/{{ child.id }}/requests">Tất cả</a>
-        <a class="btn btn-sm {% if status_filter == 'pending' %}{% else %}btn-outline{% endif %}" href="/web/children/{{ child.id }}/requests?status=pending">Chờ duyệt</a>
-        <a class="btn btn-sm {% if status_filter == 'approved' %}{% else %}btn-outline{% endif %}" href="/web/children/{{ child.id }}/requests?status=approved">Đã duyệt</a>
-        <a class="btn btn-sm {% if status_filter == 'denied' %}{% else %}btn-outline{% endif %}" href="/web/children/{{ child.id }}/requests?status=denied">Từ chối</a>
-      </div>
-    </div>
-    {% if is_child_view %}
-      <a class="btn btn-sm btn-outline" href="/web/child/{{ child.id }}">← Hôm nay em đã dùng gì</a>
-    {% else %}
-      <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}">← Quay lại chi tiết</a>
-    {% endif %}
-  </div>
+{% set head_title = "Yêu cầu của " ~ child.name %}
+{% include "partials/child_head.html" %}
+
+{% set rq = "/web/children/" ~ child.id ~ "/requests" %}
+<div class="seg" style="margin-bottom:18px;">
+  <a href="{{ rq }}" {% if not status_filter %}aria-current="page"{% endif %}>Tất cả</a>
+  <a href="{{ rq }}?status=pending" {% if status_filter == 'pending' %}aria-current="page"{% endif %}>Chờ duyệt</a>
+  <a href="{{ rq }}?status=approved" {% if status_filter == 'approved' %}aria-current="page"{% endif %}>Đã duyệt</a>
+  <a href="{{ rq }}?status=denied" {% if status_filter == 'denied' %}aria-current="page"{% endif %}>Từ chối</a>
 </div>
 
 {% if reqs %}
@@ -25,6 +17,6 @@
     {% include "partials/request_item.html" %}
   {% endfor %}
 {% else %}
-  <div class="card"><p class="muted" style="margin:0;">Chưa có yêu cầu nào.</p></div>
+  <div class="card empty"><strong>Chưa có yêu cầu nào.</strong>Khi con bấm "Xin thêm giờ" hoặc "Bị chặn nhầm", yêu cầu sẽ hiện ở đây.</div>
 {% endif %}
 {% endblock %}

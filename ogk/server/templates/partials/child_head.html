@@ -1,0 +1,14 @@
+{# Đầu trang dùng chung cho các trang con của một hồ sơ trẻ. Cần biến: head_title. #}
+<div class="page-head">
+  <div class="who">
+    {% if not is_child_view %}<div class="avatar avatar-sm">{{ child.name[:1] | upper }}</div>{% endif %}
+    <div>
+      <div class="eyebrow">{% if is_child_view %}Góc của trẻ{% else %}<a href="/web/children/{{ child.id }}">{{ child.name }}</a>{% endif %}</div>
+      <h1>{{ head_title }}</h1>
+    </div>
+  </div>
+  {% if is_child_view %}
+    <a class="btn btn-sm btn-outline" href="/web/child/{{ child.id }}">← Hôm nay em đã dùng gì</a>
+  {% endif %}
+</div>
+{% if not is_child_view %}{% include "partials/child_tabs.html" %}{% endif %}

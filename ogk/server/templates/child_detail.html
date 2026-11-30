@@ -1,50 +1,18 @@
 {% extends "base.html" %}
 {% block title %}{{ child.name }} — Chi tiết{% endblock %}
 {% block content %}
-<div class="card">
-  <div class="row-actions" style="justify-content:space-between;">
+<div class="page-head">
+  <div class="who">
+    <div class="avatar">{{ child.name[:1] | upper }}</div>
     <div>
-      <h1 style="margin-bottom:4px;">{{ child.name }}</h1>
-      <p class="muted" style="margin:0;">Mã trẻ: #{{ child.id }} · Năm sinh: {{ child.birth_year }} · Chính sách v{{ policy_version }}</p>
-    </div>
-    <div class="row-actions">
-      <a class="btn btn-sm" href="/web/children/{{ child.id }}/policy">Sửa chính sách</a>
-      <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}/requests">
-        Yêu cầu {% if pending_count %}<span class="badge badge-warn">{{ pending_count }}</span>{% endif %}
-      </a>
-      <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}/report">Báo cáo</a>
-      <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}/audit">Nhật ký</a>
-      <a class="btn btn-sm btn-outline" href="/web/child/{{ child.id }}">Góc của trẻ</a>
+      <div class="eyebrow"><a href="/web/children">Danh sách trẻ</a></div>
+      <h1>{{ child.name }}</h1>
+      <p class="meta">Mã trẻ: #{{ child.id }} · Năm sinh: {{ child.birth_year }} · Chính sách v{{ policy_version }}</p>
     </div>
   </div>
+  <a class="btn" href="/web/children/{{ child.id }}/policy">Sửa chính sách</a>
 </div>
-
-<div class="grid grid-2">
-  <div class="card">
-    <h2>Ghép thiết bị mới</h2>
-    <p class="muted">Tạo mã 8 ký tự (hiệu lực 10 phút) để nhập vào ứng dụng trên máy Windows của trẻ.</p>
-    <button type="button" class="btn" hx-post="/web/children/{{ child.id }}/enroll-codes"
-            hx-target="#enroll-code-box" hx-swap="innerHTML">Tạo mã ghép 8 ký tự</button>
-    <div id="enroll-code-box" style="margin-top:12px;">
-      {% if enroll_code %}
-        <div class="code-box">{{ enroll_code }}</div>
-      {% endif %}
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>Mật khẩu xem cho trẻ</h2>
-    <p class="muted">Cho phép trẻ đăng nhập xem trang "Hôm nay em đã dùng gì" (chỉ đọc, không sửa được luật).</p>
-    <form method="post" action="/web/children/{{ child.id }}/child-access" class="grid">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <div>
-        <label for="child_pw">Mật khẩu mới (≥ 6 ký tự)</label>
-        <input id="child_pw" type="password" name="password" minlength="6" required>
-      </div>
-      <button type="submit" class="btn">Lưu mật khẩu xem</button>
-    </form>
-  </div>
-</div>
+{% include "partials/child_tabs.html" %}
 
 {% set paused = devices | rejectattr("revoked_at") | selectattr("last_status", "equalto", "paused") | list %}
 {% if paused %}
@@ -56,8 +24,11 @@
 {% endif %}
 
 <div class="card">
-  <div class="row-actions" style="justify-content:space-between;margin-bottom:10px;">
-    <h2 style="margin:0;">Thiết bị của trẻ</h2>
+  <div class="card-head">
+    <div>
+      <h2>Thiết bị của trẻ</h2>
+      <p class="muted" style="margin:0;">Lệnh tới máy trong vài giây khi thiết bị trực tuyến.</p>
+    </div>
     {% if devices %}
       <div class="row-actions">
         <button type="button" class="btn btn-sm btn-danger"
@@ -78,8 +49,35 @@
   {% include "partials/devices_list.html" %}
 </div>
 
-<div class="card" style="border-color:#fecaca;">
-  <h2 style="color:var(--danger);">Vùng dữ liệu riêng tư</h2>
+<div class="grid grid-2 cards">
+  <div class="card">
+    <h2>Ghép thiết bị mới</h2>
+    <p class="muted">Tạo mã 8 ký tự (hiệu lực 10 phút) để nhập vào ứng dụng trên máy Windows của trẻ.</p>
+    <button type="button" class="btn" hx-post="/web/children/{{ child.id }}/enroll-codes"
+            hx-target="#enroll-code-box" hx-swap="innerHTML">Tạo mã ghép 8 ký tự</button>
+    <div id="enroll-code-box" style="margin-top:14px;">
+      {% if enroll_code %}
+        <div class="code-box">{{ enroll_code }}</div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Mật khẩu xem cho trẻ</h2>
+    <p class="muted">Cho phép trẻ đăng nhập xem trang "Hôm nay em đã dùng gì" (chỉ đọc, không sửa được luật).</p>
+    <form method="post" action="/web/children/{{ child.id }}/child-access" class="grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div>
+        <label for="child_pw">Mật khẩu mới (≥ 6 ký tự)</label>
+        <input id="child_pw" type="password" name="password" minlength="6" required>
+      </div>
+      <div><button type="submit" class="btn btn-outline">Lưu mật khẩu xem</button></div>
+    </form>
+  </div>
+</div>
+
+<div class="card card-danger">
+  <h2>Vùng dữ liệu riêng tư</h2>
   <p class="muted">Xóa toàn bộ lịch sử hoạt động, yêu cầu và thời lượng đã lưu của {{ child.name }}, đồng thời gửi lệnh xóa bộ nhớ đệm trên các thiết bị.</p>
   <form hx-post="/web/children/{{ child.id }}/delete-data"
         hx-confirm="Xác nhận xóa toàn bộ dữ liệu hoạt động của {{ child.name }}?">

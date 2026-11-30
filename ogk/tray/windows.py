@@ -7,6 +7,39 @@ from tkinter import messagebox, ttk
 
 from ogk.tray.app import format_block_details, format_rule_log, format_today_summary
 
+# Bảng màu đồng bộ với dashboard web
+BG = "#f4f3ee"
+SURFACE = "#ffffff"
+INK = "#17212b"
+MUTED = "#66707b"
+LINE = "#e6e2d9"
+BRAND = "#1f6f5c"
+BRAND_DARK = "#14513f"
+WARN = "#b86a14"
+DANGER = "#b4412f"
+FONT = "Segoe UI"
+
+
+def _apply_style(root: tk.Tk) -> None:
+    st = ttk.Style(root)
+    st.theme_use("clam")
+    st.configure(".", background=BG, foreground=INK, font=(FONT, 10))
+    st.configure("TFrame", background=BG)
+    st.configure("Card.TFrame", background=SURFACE)
+    st.configure("TLabel", background=BG, foreground=INK)
+    st.configure("Card.TLabel", background=SURFACE)
+    st.configure("Muted.TLabel", background=SURFACE, foreground=MUTED, font=(FONT, 8, "bold"))
+    st.configure("Big.TLabel", background=SURFACE, font=(FONT, 14, "bold"))
+    st.configure("TButton", background=SURFACE, foreground=INK, bordercolor="#d6d1c5",
+                 lightcolor=SURFACE, darkcolor=SURFACE, padding=(14, 7), font=(FONT, 10, "bold"))
+    st.map("TButton", background=[("active", "#faf9f5")])
+    st.configure("Primary.TButton", background=BRAND, foreground="#ffffff", bordercolor=BRAND,
+                 lightcolor=BRAND, darkcolor=BRAND)
+    st.map("Primary.TButton", background=[("active", BRAND_DARK)])
+    st.configure("TEntry", fieldbackground=SURFACE, bordercolor="#d6d1c5", padding=6)
+    st.configure("Horizontal.TProgressbar", troughcolor="#ebe8e0", background="#2e8b6e",
+                 bordercolor="#ebe8e0", lightcolor="#2e8b6e", darkcolor="#2e8b6e", thickness=12)
+
 
 class TrayWindows:
     """Quản lý các cửa sổ tkinter trên một luồng UI riêng biệt."""
@@ -64,6 +97,7 @@ class TrayWindows:
     def _run_ui(self) -> None:
         root = tk.Tk()
         root.withdraw()
+        _apply_style(root)
         self._root = root
         self._ready.set()
 
@@ -93,16 +127,48 @@ class TrayWindows:
     def _make_top(self, title: str, width: int = 440, height: int = 300) -> tk.Toplevel:
         win = tk.Toplevel(self._root)
         win.title(title)
-        win.geometry(f"{width}x{height}")
+        win.minsize(width, height)  # tự giãn theo nội dung khi màn hình phóng to
+        win.configure(bg=BG)
         win.attributes("-topmost", True)
         return win
 
+    @staticmethod
+    def _header(win: tk.Toplevel, text: str, color: str = BRAND, sub: str = "") -> None:
+        """Dải tiêu đề màu ở đầu cửa sổ."""
+        band = tk.Frame(win, bg=color, padx=18, pady=12)
+        band.pack(fill="x")
+        tk.Label(band, text=text, bg=color, fg="#ffffff", font=(FONT, 13, "bold"), anchor="w").pack(fill="x")
+        if sub:
+            tk.Label(band, text=sub, bg=color, fg="#eef5f1", font=(FONT, 9), anchor="w").pack(fill="x")
+
+    @staticmethod
+    def _card(win: tk.Toplevel) -> ttk.Frame:
+        """Khung nội dung nền trắng, viền mảnh."""
+        outer = tk.Frame(win, bg=LINE, padx=1, pady=1)
+        outer.pack(fill="both", expand=True, padx=14, pady=(12, 0))
+        inner = ttk.Frame(outer, style="Card.TFrame", padding=14)
+        inner.pack(fill="both", expand=True)
+        return inner
+
+    @staticmethod
+    def _text(parent: tk.Misc, height: int) -> tk.Text:
+        return tk.Text(parent, height=height, width=56, state="disabled", wrap="word", relief="flat", bd=0,
+                       bg=SURFACE, fg=INK, font=(FONT, 10), spacing1=2, spacing3=2)
+
+    @staticmethod
+    def _buttons(win: tk.Toplevel) -> ttk.Frame:
+        btns = ttk.Frame(win, padding=(14, 12))
+        btns.pack(fill="x", side="bottom")
+        return btns
+
     def _open_grace(self, notice: dict) -> None:
-        win = self._make_top("Còn 60 giây để lưu bài", 400, 180)
+        win = self._make_top("Còn 60 giây để lưu bài", 420, 230)
         msg = notice.get("message") or "Sắp hết giờ dùng máy rồi, con hãy lưu bài đang làm nhé!"
-        ttk.Label(win, text="⏳ Còn 60 giây để lưu bài", font=("Segoe UI", 12, "bold")).pack(pady=(16, 8))
-        ttk.Label(win, text=msg, wraplength=360, justify="center").pack(padx=16, pady=6)
-        ttk.Button(win, text="Đã hiểu", command=win.destroy).pack(pady=14)
+        self._header(win, "⏳ Còn 60 giây để lưu bài", WARN)
+        btns = self._buttons(win)
+        ttk.Button(btns, text="Đã hiểu", style="Primary.TButton", command=win.destroy).pack(side="right")
+        body = self._card(win)
+        ttk.Label(body, text=msg, style="Card.TLabel", wraplength=360, justify="left").pack(anchor="w")
 
     def _open_block(self, notice: dict) -> None:
         details = format_block_details(notice)
@@ -112,7 +178,7 @@ class TrayWindows:
                 return
             self._open_block_subjects.add(subj_key)
 
-        win = self._make_top(details["title"], 460, 260)
+        win = self._make_top(details["title"], 480, 320)
 
         def on_destroy(event: tk.Event) -> None:
             if event.widget is win:
@@ -121,28 +187,29 @@ class TrayWindows:
 
         win.bind("<Destroy>", on_destroy)
 
-        ttk.Label(win, text=f"🛡️ {details['title']}", font=("Segoe UI", 12, "bold")).pack(pady=(14, 8))
+        self._header(win, f"🛡️ {details['title']}", DANGER, "OGK đang giúp con dùng máy an toàn")
 
-        frame = ttk.Frame(win, padding=10)
-        frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text=f"Mục bị chặn: {details['subject'] or 'Không rõ'}", wraplength=420).pack(anchor="w", pady=2)
-        ttk.Label(frame, text=f"Lý do: {details['reason']}", wraplength=420).pack(anchor="w", pady=2)
-        ttk.Label(frame, text=f"Người đặt luật: {details['rule_by']}", wraplength=420).pack(anchor="w", pady=2)
-
-        btns = ttk.Frame(win, padding=10)
-        btns.pack(fill="x")
+        btns = self._buttons(win)
         if details["can_request"] and details["buttons"]:
             ttk.Button(
                 btns,
                 text=details["buttons"][0],
+                style="Primary.TButton",
                 command=lambda: (win.destroy(), self._open_request("more_time", "")),
-            ).pack(side="left", padx=4)
+            ).pack(side="left", padx=(0, 6))
             ttk.Button(
                 btns,
                 text=details["buttons"][1],
                 command=lambda: (win.destroy(), self._open_request("unblock", details["subject"])),
-            ).pack(side="left", padx=4)
-        ttk.Button(btns, text="Đóng", command=win.destroy).pack(side="right", padx=4)
+            ).pack(side="left")
+        ttk.Button(btns, text="Đóng", command=win.destroy).pack(side="right")
+
+        frame = self._card(win)
+        for label, value in (("Mục bị chặn", details["subject"] or "Không rõ"),
+                             ("Lý do", details["reason"]),
+                             ("Người đặt luật", details["rule_by"])):
+            ttk.Label(frame, text=label.upper(), style="Muted.TLabel").pack(anchor="w")
+            ttk.Label(frame, text=value, style="Card.TLabel", wraplength=420).pack(anchor="w", pady=(0, 8))
 
     def _open_request(self, kind: str, subject: str) -> None:
         if kind == "more_time":
@@ -151,17 +218,22 @@ class TrayWindows:
             title = "Con nghĩ ứng dụng này bị chặn nhầm"
         else:
             title = "Con nghĩ trang này bị chặn nhầm"
-        win = self._make_top(title, 430, 240)
-        ttk.Label(win, text=f"🙋 {title}", font=("Segoe UI", 11, "bold")).pack(pady=(12, 6))
+        win = self._make_top(title, 450, 350 if kind == "unblock" else 300)
+        self._header(win, f"🙋 {title}", BRAND, "Bố/mẹ sẽ nhận được yêu cầu này")
+        btns = self._buttons(win)
+        body = self._card(win)
 
         subj_var = tk.StringVar(value=subject)
         if kind == "unblock":
-            ttk.Label(win, text="Ứng dụng / trang web:").pack(anchor="w", padx=16)
-            ttk.Entry(win, textvariable=subj_var, width=52).pack(padx=16, pady=(2, 8))
+            ttk.Label(body, text="Ứng dụng / trang web:", style="Card.TLabel").pack(anchor="w")
+            ttk.Entry(body, textvariable=subj_var, width=52).pack(fill="x", pady=(4, 10))
 
-        ttk.Label(win, text="Lời nhắn gửi phụ huynh (tối đa 500 ký tự):").pack(anchor="w", padx=16)
-        note_entry = tk.Text(win, height=4, width=48)
-        note_entry.pack(padx=16, pady=4)
+        ttk.Label(body, text="Lời nhắn gửi phụ huynh (tối đa 500 ký tự):", style="Card.TLabel").pack(anchor="w")
+        box = tk.Frame(body, bg="#d6d1c5", padx=1, pady=1)
+        box.pack(fill="both", expand=True, pady=(4, 0))
+        note_entry = tk.Text(box, height=4, width=48, relief="flat", bd=0, bg=SURFACE, fg=INK,
+                             font=(FONT, 10), padx=8, pady=6, insertbackground=INK)
+        note_entry.pack(fill="both", expand=True)
 
         def on_send() -> None:
             note = note_entry.get("1.0", "end").strip()
@@ -175,24 +247,23 @@ class TrayWindows:
             except Exception as exc:
                 messagebox.showerror("Chưa gửi được", f"Không kết nối được tới dịch vụ OGK: {exc}", parent=win)
 
-        btns = ttk.Frame(win, padding=8)
-        btns.pack(fill="x")
-        ttk.Button(btns, text="Gửi yêu cầu", command=on_send).pack(side="left", padx=8)
-        ttk.Button(btns, text="Hủy", command=win.destroy).pack(side="right", padx=8)
+        ttk.Button(btns, text="Gửi yêu cầu", style="Primary.TButton", command=on_send).pack(side="right")
+        ttk.Button(btns, text="Hủy", command=win.destroy).pack(side="right", padx=(0, 8))
 
     def _open_summary(self) -> None:
-        win = self._make_top("Hôm nay em đã dùng gì", 500, 420)
-        header = ttk.Label(win, text="📊 Hôm nay em đã dùng gì", font=("Segoe UI", 12, "bold"))
-        header.pack(pady=(12, 6))
+        win = self._make_top("Hôm nay em đã dùng gì", 520, 480)
+        self._header(win, "📊 Hôm nay em đã dùng gì")
+        btns = self._buttons(win)
+        card = self._card(win)
 
-        headline_lbl = ttk.Label(win, text="Đang tải...", wraplength=460)
-        headline_lbl.pack(padx=16, pady=4)
+        headline_lbl = ttk.Label(card, text="Đang tải...", style="Big.TLabel", wraplength=460)
+        headline_lbl.pack(anchor="w")
 
-        bar = ttk.Progressbar(win, orient="horizontal", length=420, mode="determinate", maximum=100)
-        bar.pack(padx=16, pady=6)
+        bar = ttk.Progressbar(card, orient="horizontal", mode="determinate", maximum=100)
+        bar.pack(fill="x", pady=(10, 12))
 
-        body = tk.Text(win, height=14, width=58, state="disabled", wrap="word")
-        body.pack(padx=16, pady=6, fill="both", expand=True)
+        body = self._text(card, 14)
+        body.pack(fill="both", expand=True)
 
         def refresh() -> None:
             try:
@@ -219,18 +290,18 @@ class TrayWindows:
             body.insert("1.0", content)
             body.config(state="disabled")
 
-        btns = ttk.Frame(win, padding=8)
-        btns.pack(fill="x")
-        ttk.Button(btns, text="Làm mới", command=refresh).pack(side="left", padx=8)
-        ttk.Button(btns, text="Đóng", command=win.destroy).pack(side="right", padx=8)
+        ttk.Button(btns, text="Làm mới", command=refresh).pack(side="left")
+        ttk.Button(btns, text="Đóng", style="Primary.TButton", command=win.destroy).pack(side="right")
         refresh()
 
     def _open_rule_log(self) -> None:
-        win = self._make_top("Nhật ký thay đổi luật", 520, 380)
-        ttk.Label(win, text="📜 Nhật ký thay đổi luật", font=("Segoe UI", 12, "bold")).pack(pady=(12, 6))
+        win = self._make_top("Nhật ký thay đổi luật", 540, 440)
+        self._header(win, "📜 Nhật ký thay đổi luật", BRAND, "Ai đổi luật và đổi lúc nào")
+        btns = self._buttons(win)
+        card = self._card(win)
 
-        body = tk.Text(win, height=15, width=60, state="disabled", wrap="word")
-        body.pack(padx=16, pady=6, fill="both", expand=True)
+        body = self._text(card, 15)
+        body.pack(fill="both", expand=True)
 
         def refresh() -> None:
             try:
@@ -243,8 +314,6 @@ class TrayWindows:
             body.insert("1.0", content)
             body.config(state="disabled")
 
-        btns = ttk.Frame(win, padding=8)
-        btns.pack(fill="x")
-        ttk.Button(btns, text="Làm mới", command=refresh).pack(side="left", padx=8)
-        ttk.Button(btns, text="Đóng", command=win.destroy).pack(side="right", padx=8)
+        ttk.Button(btns, text="Làm mới", command=refresh).pack(side="left")
+        ttk.Button(btns, text="Đóng", style="Primary.TButton", command=win.destroy).pack(side="right")
         refresh()

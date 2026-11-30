@@ -1,28 +1,41 @@
 {% extends "base.html" %}
+{% from "partials/bar_chart.html" import bar_chart %}
 {% block title %}Hôm nay em đã dùng gì — {{ child.name }}{% endblock %}
 {% block content %}
-<div class="card">
-  <div class="row-actions" style="justify-content:space-between;">
+<div class="page-head">
+  <div class="who">
+    <div class="avatar">{{ child.name[:1] | upper }}</div>
     <div>
-      <h1 style="margin-bottom:4px;">⏱️ Hôm nay em đã dùng gì</h1>
-      <p class="muted" style="margin:0;">Chào {{ child.name }}! Đây là tóm tắt thời gian dùng máy tính của em.</p>
+      <div class="eyebrow">Góc của trẻ</div>
+      <h1>Hôm nay em đã dùng gì</h1>
+      <p class="meta">Chào {{ child.name }}! Đây là tóm tắt thời gian dùng máy tính của em.</p>
     </div>
-    <div class="row-actions">
-      <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}/audit">📜 Nhật ký thay đổi luật</a>
-      <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}/requests">🙋 Yêu cầu của con</a>
-      {% if not is_child_view %}
-        <a class="btn btn-sm" href="/web/children/{{ child.id }}">Trang phụ huynh</a>
-      {% endif %}
-    </div>
+  </div>
+  <div class="row-actions">
+    <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}/audit">📜 Nhật ký thay đổi luật</a>
+    <a class="btn btn-sm btn-outline" href="/web/children/{{ child.id }}/requests">🙋 Yêu cầu của con</a>
+    {% if not is_child_view %}
+      <a class="btn btn-sm" href="/web/children/{{ child.id }}">Trang phụ huynh</a>
+    {% endif %}
   </div>
 </div>
 
-<div class="card">
-  <h2>Hôm nay em đã dùng {{ used_min }} / {{ quota_min }} phút</h2>
-  <div class="progress">
-    <div class="progress-bar" style="width:{{ pct }}%;"></div>
+<div class="card" style="padding:26px 26px 22px;">
+  <div class="card-head" style="align-items:flex-end;">
+    <div class="stat">
+      <span class="stat-label">Hôm nay em đã dùng</span>
+      <span class="stat-value" style="font-size:2.6rem;">{{ used_min }} <small>/ {{ quota_min }} phút</small></span>
+    </div>
+    {% if remaining_min > 0 %}
+      <span class="badge badge-ok" style="font-size:.86rem;padding:5px 14px;">Còn {{ remaining_min }} phút</span>
+    {% else %}
+      <span class="badge badge-warn" style="font-size:.86rem;padding:5px 14px;">Đã hết giờ hôm nay</span>
+    {% endif %}
   </div>
-  <p class="muted" style="margin:8px 0 0;">
+  <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ pct }}">
+    <div class="progress-bar" style="width:{{ pct }}%;{% if remaining_min <= 0 %}background:var(--warn);{% endif %}"></div>
+  </div>
+  <p class="muted" style="margin:12px 0 0;">
     {% if remaining_min > 0 %}
       ✨ Em còn khoảng <strong>{{ remaining_min }} phút</strong> hôm nay.
     {% else %}
@@ -33,49 +46,29 @@
 
 <div class="card">
   <h2>📊 7 ngày gần đây của em</h2>
-  {% set n = rep_week.daily | length %}
-  {% set bar_w = 560 / (n if n > 0 else 1) %}
-  <svg viewBox="0 0 640 180" style="width:100%;max-height:200px;display:block;">
-    <line x1="40" y1="145" x2="620" y2="145" stroke="#cbd5e1" stroke-width="1"/>
-    {% for d in rep_week.daily %}
-      {% set h = (d.minutes / chart_max * 115) if chart_max > 0 else 0 %}
-      {% set x = 48 + loop.index0 * bar_w %}
-      {% set rw = bar_w * 0.6 %}
-      <rect x="{{ '%.1f' | format(x) }}" y="{{ '%.1f' | format(145 - h) }}"
-            width="{{ '%.1f' | format(rw) }}" height="{{ '%.1f' | format(h) }}"
-            rx="5" fill="#16a34a"/>
-      <text x="{{ '%.1f' | format(x + rw / 2) }}" y="164" font-size="11" text-anchor="middle" fill="#475569">
-        {{ d.day | vn_short_day }}
-      </text>
-      {% if d.minutes > 0 %}
-        <text x="{{ '%.1f' | format(x + rw / 2) }}" y="{{ '%.1f' | format(140 - h) }}" font-size="10" text-anchor="middle" fill="#1e293b">
-          {{ d.minutes }}p
-        </text>
-      {% endif %}
-    {% endfor %}
-  </svg>
+  {{ bar_chart(rep_week.daily, "day", chart_max, "7 ngày gần đây", "p") }}
 </div>
 
-<div class="grid grid-2">
+<div class="grid grid-2 cards">
   <div class="card">
     <h2>📱 Ứng dụng dùng nhiều hôm nay</h2>
     {% if rep_today.top_apps %}
-      <ul>
+      <ul class="rank">
         {% for a in rep_today.top_apps %}
-          <li><strong>{{ a.name }}</strong>: {{ a.minutes }} phút</li>
+          <li><strong>{{ a.name }}</strong><span class="num muted">{{ a.minutes }} phút</span></li>
         {% endfor %}
       </ul>
     {% else %}
-      <p class="muted">Hôm nay chưa ghi nhận ứng dụng nào.</p>
+      <div class="empty">Hôm nay chưa ghi nhận ứng dụng nào.</div>
     {% endif %}
   </div>
   <div class="card">
     <h2>🌐 Trang web &amp; Lần được bảo vệ</h2>
-    <p>🛡️ Đã chặn <strong>{{ rep_today.blocked.apps }}</strong> ứng dụng và <strong>{{ rep_today.blocked.domains }}</strong> trang web chưa phù hợp hôm nay.</p>
+    <p style="padding:10px 14px;background:var(--brand-soft);border-radius:10px;color:var(--brand-ink);">🛡️ Đã chặn <strong>{{ rep_today.blocked.apps }}</strong> ứng dụng và <strong>{{ rep_today.blocked.domains }}</strong> trang web chưa phù hợp hôm nay.</p>
     {% if rep_today.top_domains %}
-      <ul>
+      <ul class="rank">
         {% for d in rep_today.top_domains[:5] %}
-          <li>{{ d.domain }} ({{ d.count }} lượt)</li>
+          <li><span>{{ d.domain }}</span><span class="num muted">{{ d.count }} lượt</span></li>
         {% endfor %}
       </ul>
     {% endif %}

@@ -1,20 +1,32 @@
 {% extends "base.html" %}
 {% block title %}Góc của trẻ — Đăng nhập{% endblock %}
 {% block content %}
-<div class="card" style="max-width:440px;margin:24px auto;">
-  <h1>Góc của trẻ</h1>
-  <p class="muted">Nhập mã hồ sơ trẻ và mật khẩu xem do bố/mẹ cấp để xem hôm nay em đã dùng gì.</p>
-  <form method="post" action="/web/child-login" class="grid">
-    <div>
-      <label for="child_id">Mã hồ sơ trẻ</label>
-      <input id="child_id" type="number" name="child_id" value="{{ child_id|default('') }}" required min="1">
-    </div>
-    <div>
-      <label for="password">Mật khẩu xem</label>
-      <input id="password" type="password" name="password" required>
-    </div>
-    <button type="submit" class="btn">Xem báo cáo của em</button>
-  </form>
-  <p class="muted" style="margin-top:14px;"><a href="/web/login">Đăng nhập phụ huynh</a></p>
+<div class="auth">
+  <aside class="auth-side">
+    <div class="eyebrow" style="color:#8fd1b5;">Góc của trẻ</div>
+    <h2>Chào em! Xem hôm nay em đã dùng máy thế nào nhé.</h2>
+    <p>Em xem được thời gian đã dùng, những lần bị chặn và nhật ký thay đổi luật, giống như bố mẹ.</p>
+    <ul>
+      <li>Biết còn bao nhiêu phút trong ngày.</li>
+      <li>Xem lại yêu cầu xin thêm giờ đã gửi.</li>
+      <li>Biết ai đã đổi luật và đổi lúc nào.</li>
+    </ul>
+  </aside>
+  <section class="auth-main">
+    <h1>Góc của trẻ</h1>
+    <p class="muted">Nhập mã hồ sơ trẻ và mật khẩu xem do bố/mẹ cấp để xem hôm nay em đã dùng gì.</p>
+    <form method="post" action="/web/child-login" class="grid">
+      <div>
+        <label for="child_id">Mã hồ sơ trẻ</label>
+        <input id="child_id" type="number" name="child_id" value="{{ child_id|default('') }}" required min="1">
+      </div>
+      <div>
+        <label for="password">Mật khẩu xem</label>
+        <input id="password" type="password" name="password" required>
+      </div>
+      <button type="submit" class="btn btn-lg btn-block">Xem báo cáo của em</button>
+    </form>
+    <p class="muted" style="margin-top:20px;"><a href="/web/login">Đăng nhập phụ huynh</a></p>
+  </section>
 </div>
 {% endblock %}

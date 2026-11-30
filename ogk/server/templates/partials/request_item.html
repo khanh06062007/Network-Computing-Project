@@ -1,10 +1,11 @@
-<div class="card" id="request-{{ req.id }}" style="margin-bottom:10px;">
-  <div class="row-actions" style="justify-content:space-between;">
-    <div>
-      <strong>
-        {% if req.kind == "more_time" %}⏱️ Xin thêm giờ{% else %}🔓 Xin mở chặn: {{ req.subject }}{% endif %}
-      </strong>
-      <span class="muted">· {{ req.created_at | vn_time }}</span>
+<div class="card" id="request-{{ req.id }}" style="margin-bottom:12px;">
+  <div class="card-head" style="margin-bottom:6px;">
+    <div class="who" style="gap:12px;">
+      <div class="avatar avatar-sm" style="font-size:1.1rem;{% if req.kind != 'more_time' %}background:var(--warn-soft);{% endif %}" aria-hidden="true">{% if req.kind == "more_time" %}⏱️{% else %}🔓{% endif %}</div>
+      <div>
+        <strong>{% if req.kind == "more_time" %}Xin thêm giờ{% else %}Xin mở chặn: {{ req.subject }}{% endif %}</strong>
+        <div class="muted num">{{ req.created_at | vn_time }}</div>
+      </div>
     </div>
     <div>
       {% if req.status == "pending" %}
@@ -16,18 +17,18 @@
       {% endif %}
     </div>
   </div>
-  {% if req.note %}<p style="margin:8px 0;">Lời nhắn của con: {{ req.note }}</p>{% endif %}
-  {% if req.response %}<p class="muted" style="margin:4px 0;">Phản hồi: {{ req.response }}</p>{% endif %}
+  {% if req.note %}<p style="margin:10px 0 4px;padding:10px 14px;background:var(--surface-2);border-radius:10px;border:1px solid var(--line);">Lời nhắn của con: {{ req.note }}</p>{% endif %}
+  {% if req.response %}<p class="muted" style="margin:8px 0 0;">Phản hồi: {{ req.response }}</p>{% endif %}
 
   {% if req.status == "pending" and not is_child_view %}
     <form hx-post="/web/requests/{{ req.id }}/decide" hx-target="#request-{{ req.id }}" hx-swap="outerHTML"
-          class="row-actions" style="margin-top:10px;">
-      <input type="text" name="response" placeholder="Lời nhắn phản hồi (tùy chọn)" style="max-width:260px;">
+          class="row-actions" style="margin-top:14px;">
+      <input type="text" name="response" placeholder="Lời nhắn phản hồi (tùy chọn)" style="max-width:300px;flex:1 1 200px;">
       {% if req.kind == "more_time" %}
-        <input type="number" name="minutes" value="15" min="1" max="240" style="width:90px;" title="Số phút thêm">
+        <input type="number" name="minutes" value="15" min="1" max="240" style="width:90px;" title="Số phút thêm" aria-label="Số phút thêm">
       {% endif %}
-      <button type="submit" name="approve" value="true" class="btn btn-sm btn-ok">Duyệt</button>
-      <button type="submit" name="approve" value="false" class="btn btn-sm btn-danger">Từ chối</button>
+      <button type="submit" name="approve" value="true" class="btn">Duyệt</button>
+      <button type="submit" name="approve" value="false" class="btn btn-danger">Từ chối</button>
     </form>
   {% endif %}
 </div>

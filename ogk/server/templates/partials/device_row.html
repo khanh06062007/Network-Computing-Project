@@ -1,5 +1,5 @@
 <tr id="device-row-{{ d.id }}">
-  <td><strong>#{{ d.id }}</strong></td>
+  <td><strong>Máy #{{ d.id }}</strong></td>
   <td>
     {% if d.revoked_at %}
       <span class="badge badge-danger">Đã gỡ</span>
@@ -10,9 +10,9 @@
     {% endif %}
     {% if cmd_msg %}<div class="muted" style="margin-top:4px;">{{ cmd_msg }}</div>{% endif %}
   </td>
-  <td>{{ d.last_seen | vn_time }}</td>
+  <td class="num" style="white-space:nowrap;">{{ d.last_seen | vn_time }}</td>
   <td>v{{ d.policy_version }}</td>
-  <td>{{ d.quota_used_sec | mins }} phút</td>
+  <td class="num">{{ d.quota_used_sec | mins }} phút</td>
   <td>
     {% if not d.revoked_at %}
       <div class="row-actions">

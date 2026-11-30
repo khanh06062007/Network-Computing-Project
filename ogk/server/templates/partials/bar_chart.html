@@ -1,0 +1,26 @@
+{# Biểu đồ cột SVG: items có thuộc tính `minutes` và trường ngày `attr` (YYYY-MM-DD). #}
+{% macro bar_chart(items, attr, maxv, label, unit="") %}
+{% set n = items | length %}
+{% set bw = 572 / (n if n > 0 else 1) %}
+<svg class="chart" viewBox="0 0 640 196" role="img" aria-label="{{ label }}">
+  {% for f in [1, 0.5] %}
+    <line class="axis" x1="44" x2="628" y1="{{ 152 - 124 * f }}" y2="{{ 152 - 124 * f }}" stroke-dasharray="3 4"/>
+    <text class="lbl" x="36" y="{{ 156 - 124 * f }}" font-size="11" text-anchor="end">{{ (maxv * f) | round | int }}</text>
+  {% endfor %}
+  <line class="axis" x1="44" x2="628" y1="152" y2="152"/>
+  <text class="lbl" x="36" y="156" font-size="11" text-anchor="end">0</text>
+  {% for d in items %}
+    {% set h = (d.minutes / maxv * 124) if maxv > 0 else 0 %}
+    {% set rw = [bw * 0.62, 46] | min %}
+    {% set x = 52 + loop.index0 * bw + (bw * 0.62 - rw) / 2 %}
+    <rect class="bar" x="{{ '%.1f' | format(x) }}" y="{{ '%.1f' | format(152 - h) }}"
+          width="{{ '%.1f' | format(rw) }}" height="{{ '%.1f' | format(h) }}" rx="{{ 5 if h > 5 else 1 }}"><title>{{ d[attr] | vn_short_day }}: {{ d.minutes }} phút</title></rect>
+    {% if n <= 10 or loop.index0 % 3 == 0 or loop.last %}
+      <text class="lbl" x="{{ '%.1f' | format(x + rw / 2) }}" y="172" font-size="11" text-anchor="middle">{{ d[attr] | vn_short_day }}</text>
+    {% endif %}
+    {% if d.minutes > 0 and n <= 14 %}
+      <text class="val" x="{{ '%.1f' | format(x + rw / 2) }}" y="{{ '%.1f' | format(146 - h) }}" font-size="11" text-anchor="middle">{{ d.minutes }}{{ unit }}</text>
+    {% endif %}
+  {% endfor %}
+</svg>
+{% endmacro %}
