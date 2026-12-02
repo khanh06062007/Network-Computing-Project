@@ -97,7 +97,7 @@ data/              danh mục tên miền theo nhóm
 docs/              hướng dẫn, đề bài, tiêu chí, giao thức
 docs/plans/        lộ trình và kế hoạch triển khai từng giai đoạn
 docs/img/          ảnh chụp màn hình dùng trong hướng dẫn
-tests/             346 test (pytest)
+tests/             348 test (pytest)
 ```
 
 ---

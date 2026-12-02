@@ -21,6 +21,7 @@ def settings(tmp_path):
         )
     )
     return Settings(
+        _env_file=None,  # không đọc .env của máy đang chạy test (vd. OGK_COOKIE_SECURE=false)
         db_url=f"sqlite:///{tmp_path / 'test.db'}",
         jwt_secret="t" * 32,
         signing_key_path=str(key_path),

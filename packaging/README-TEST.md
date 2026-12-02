@@ -39,9 +39,9 @@ Tùy chọn: `--no-browser`, `--no-tray`, `--once` (chạy vài nhịp và một
 | Rời chuột/bàn phím hơn 5 phút | Số phút đã dùng không tăng (`OGK.exe agent status`, xem bên dưới) | F1: chỉ đếm khi có người dùng |
 | Dashboard → trẻ → bỏ chọn ô giờ hiện tại trên lưới lịch → Lưu | Trong ≤ 60 s agent khóa (demo), không có ân hạn | F1: lịch tuần, F4: chính sách có hiệu lực ≤ 60 s |
 | Dashboard → "Khóa" / "Mở khóa" / "+15 phút" | Console phản ứng trong ≤ 5 s | F4: lệnh khẩn qua WebSocket |
-| `nslookup facebook.com 127.0.0.1 -port=5399` | `0.0.0.0` (mạng xã hội bị chặn), khay hiện cửa sổ giải thích | F2: DNS proxy, chặn theo nhóm |
-| `nslookup khanacademy.org 127.0.0.1 -port=5399` | Địa chỉ IP thật | F2: không chặn nhầm trang giáo dục |
-| `nslookup www.google.com 127.0.0.1 -port=5399` | `forcesafesearch.google.com` | F2: SafeSearch |
+| `OGK.exe dns facebook.com` | `0.0.0.0` (mạng xã hội bị chặn), khay hiện cửa sổ giải thích | F2: DNS proxy, chặn theo nhóm |
+| `OGK.exe dns khanacademy.org` | Địa chỉ IP thật | F2: không chặn nhầm trang giáo dục |
+| `OGK.exe dns www.google.com` | `forcesafesearch.google.com` | F2: SafeSearch |
 | Dashboard → Chính sách → luật app `notepad.exe` + SHA-256 (`Get-FileHash C:\Windows\System32\notepad.exe`) + block; chép notepad thành `%TEMP%\game.exe` rồi chạy | Console in `CHẶN ỨNG DỤNG (demo)` (demo không tắt thật), khay hiện "Đã chặn game.exe" | F2: nhận ra exe đổi tên |
 | Chuột phải biểu tượng khay → "Hôm nay em đã dùng gì", "Nhật ký thay đổi luật", "Xin thêm giờ" | Trẻ xem được báo cáo, nhật ký luật; yêu cầu hiện ở trang Yêu cầu của phụ huynh | F3, F4: minh bạch với trẻ, nhật ký kiểm toán |
 | Dashboard → Báo cáo, Nhật ký, nút "Xóa toàn bộ dữ liệu của con tôi" | Biểu đồ, top ứng dụng/miền, nhật ký có IP; xóa thì báo cáo trống | F3 |

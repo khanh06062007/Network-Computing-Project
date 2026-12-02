@@ -171,8 +171,8 @@ Trẻ "Bé An": quota {QUOTA_MIN} phút/ngày, lịch cho phép cả ngày.
 Thử:
   1. Biểu tượng OGK ở khay hệ thống: rê chuột xem thời gian còn lại; menu "Hôm nay em đã dùng gì".
   2. Lọc DNS (chỉ proxy thử, DNS hệ thống KHÔNG bị đổi):
-       nslookup facebook.com 127.0.0.1 -port={env.dns_port}     → 0.0.0.0 (mạng xã hội bị chặn)
-       nslookup khanacademy.org 127.0.0.1 -port={env.dns_port}  → địa chỉ thật
+       OGK.exe dns facebook.com --port {env.dns_port}    → 0.0.0.0 (mạng xã hội bị chặn)
+       OGK.exe dns khanacademy.org --port {env.dns_port} → địa chỉ thật
   3. Dashboard: cộng giờ / khóa / mở khóa từ xa, sửa luật, xem nhật ký thay đổi.
   4. Dùng máy ~{QUOTA_MIN} phút: cảnh báo, 60 giây ân hạn, rồi dòng "KHÓA MÁY (demo)" (không khóa thật).
   Xem trạng thái agent ở cửa sổ khác:  set OGK_AGENT_DATA={env.data_dir}  rồi  OGK.exe agent status

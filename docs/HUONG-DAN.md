@@ -228,16 +228,16 @@ Trang này chỉ đọc: thời gian đã dùng, 7 ngày gần đây, ứng dụ
 
 ## 5. Lọc trang web (DNS)
 
-Agent chạy một DNS proxy. Khi cài thật, DNS của máy được trỏ về `127.0.0.1` (cả IPv4 và IPv6). Trong demo, proxy chạy ở cổng `5399` để không đụng DNS thật. Kết quả thật từ demo:
+Agent chạy một DNS proxy. Khi cài thật, DNS của máy được trỏ về `127.0.0.1` (cả IPv4 và IPv6). Trong demo, proxy chạy ở cổng `5399` để không đụng DNS thật. Hỏi thử bằng lệnh `OGK.exe dns <tên miền>` (mặc định cổng 5399; chạy từ mã nguồn thì `.venv\Scripts\python -m ogk dns <tên miền>`). Không dùng `nslookup -port=5399`: trên một số bản Windows 11, `nslookup` bỏ qua tùy chọn cổng và báo "No response from server". Khi cài thật (proxy ở cổng 53) thì `nslookup facebook.com` dùng bình thường. Kết quả thật từ demo:
 
 | Lệnh | Kết quả | Vì sao |
 |---|---|---|
-| `nslookup facebook.com 127.0.0.1 -port=5399` | `0.0.0.0` | Mạng xã hội bị chặn với trẻ 6–11 tuổi |
-| `nslookup m.facebook.com 127.0.0.1 -port=5399` | `0.0.0.0` | Chặn cả tên miền con |
-| `nslookup notfacebook.com 127.0.0.1 -port=5399` | địa chỉ thật | Tên miền khác, không bị chặn nhầm |
-| `nslookup dns.google 127.0.0.1 -port=5399` | `0.0.0.0` | Chặn DNS-over-HTTPS để trình duyệt không đi vòng qua bộ lọc |
-| `nslookup www.google.com 127.0.0.1 -port=5399` | `forcesafesearch.google.com` | SafeSearch bắt buộc |
-| `nslookup khanacademy.org 127.0.0.1 -port=5399` | địa chỉ thật | Trang giáo dục luôn qua |
+| `OGK.exe dns facebook.com` | `0.0.0.0` | Mạng xã hội bị chặn với trẻ 6–11 tuổi |
+| `OGK.exe dns m.facebook.com` | `0.0.0.0` | Chặn cả tên miền con |
+| `OGK.exe dns notfacebook.com` | địa chỉ thật | Tên miền khác, không bị chặn nhầm |
+| `OGK.exe dns dns.google` | `0.0.0.0` | Chặn DNS-over-HTTPS để trình duyệt không đi vòng qua bộ lọc |
+| `OGK.exe dns www.google.com` | `forcesafesearch.google.com` | SafeSearch bắt buộc |
+| `OGK.exe dns khanacademy.org` | địa chỉ thật | Trang giáo dục luôn qua |
 
 Đo tỷ lệ chặn trên bộ 50 + 20 tên miền thử: `.venv\Scripts\python scripts\eval_dns.py` → chặn 50/50, chặn nhầm 0/20.
 

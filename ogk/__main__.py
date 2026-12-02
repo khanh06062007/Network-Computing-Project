@@ -8,8 +8,32 @@ USAGE = """Cách dùng: OGK <lệnh> [tham số]
   agent enroll|run|status ...                            agent (xem: agent --help)
   tray [--from-agent]                                    biểu tượng khay cho trẻ
   service install|start|stop|remove ...                  Windows Service (cần Admin)
+  dns <tên miền> [--port 5399] [--server 127.0.0.1]      hỏi thử proxy DNS (mặc định proxy của demo)
 
 Không có tham số (nhấp đúp OGK.exe) = demo."""
+
+
+def _dns(rest: list[str]) -> int:
+    """Hỏi proxy DNS và in câu trả lời — thay `nslookup -port=`, vốn không gửi tới cổng lạ trên một số bản Windows."""
+    import argparse
+
+    from dnslib import QTYPE, RCODE, DNSRecord
+
+    p = argparse.ArgumentParser(prog="OGK dns")
+    p.add_argument("name")
+    p.add_argument("--port", type=int, default=5399, help="5399 = demo; 53 = agent cài thật")
+    p.add_argument("--server", default="127.0.0.1")
+    p.add_argument("--timeout", type=float, default=5.0)
+    a = p.parse_args(rest)
+    try:
+        raw = DNSRecord.question(a.name).send(a.server, a.port, timeout=a.timeout, ipv6=":" in a.server)
+    except OSError:
+        print(f"{a.name}: Không nhận được trả lời từ {a.server}:{a.port} (proxy DNS đang chạy chưa?)")
+        return 1
+    reply = DNSRecord.parse(raw)
+    answers = ", ".join(f"{QTYPE[rr.rtype]} {str(rr.rdata).rstrip('.')}" for rr in reply.rr)
+    print(f"{a.name} → {answers or RCODE[reply.header.rcode]}")
+    return 0
 
 
 def main(argv=None) -> int:
@@ -40,6 +64,8 @@ def main(argv=None) -> int:
         from ogk.agent.service import OGKAgentService
         win32serviceutil.HandleCommandLine(OGKAgentService, argv=["OGK service", *rest])
         return 0
+    if cmd == "dns":
+        return _dns(rest)
     if cmd == "service-run":  # SCM gọi OGK.exe service-run (bản đóng gói)
         import servicemanager
 
