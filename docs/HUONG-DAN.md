@@ -42,7 +42,14 @@ OGK giúp phụ huynh quản lý việc dùng máy tính của trẻ theo cách 
 
 ## 2. Thử nhanh trong 1 phút
 
-Bản đóng gói nằm ở `dist\OGK\`. **Nhấp đúp `OGK.exe`** (hoặc chạy `OGK.exe demo` trong PowerShell). Chế độ demo **an toàn cho máy thật**: không khóa màn hình, không tắt ứng dụng, không đổi DNS của máy.
+Có hai cách, chọn cách ứng với thứ bạn đang có:
+
+| Bạn có | Làm gì |
+|---|---|
+| Mã nguồn tải từ GitHub (chưa có `OGK.exe`) | Cài Python 3.11, rồi **nhấp đúp `CHAY-DEMO.bat`** ở thư mục gốc. Lần đầu script tự cài thư viện (1–3 phút). Các bước có hình: [README](../README.md#chạy-thử-trong-3-bước). |
+| Thư mục đóng gói `dist\OGK\` | **Nhấp đúp `OGK.exe`** (hoặc chạy `OGK.exe demo` trong PowerShell). Máy không cần Python. |
+
+Hai cách chạy cùng một chế độ demo, **an toàn cho máy thật**: không khóa màn hình, không tắt ứng dụng, không đổi DNS của máy. Các lệnh `OGK.exe ...` trong tài liệu này, khi chạy từ mã nguồn thì thay bằng `.venv\Scripts\python -m ogk ...` (ví dụ `OGK.exe demo --reset` → `CHAY-DEMO.bat --reset`).
 
 Demo tự làm mọi thứ và in ra:
 

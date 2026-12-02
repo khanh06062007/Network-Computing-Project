@@ -1,7 +1,12 @@
 # Hướng dẫn thử OGK
 
-Bản đóng gói: thư mục `dist\OGK\` (chép **cả thư mục**, không chỉ `OGK.exe`). Tạo lại bằng
-`powershell -ExecutionPolicy Bypass -File packaging\build.ps1`.
+Bản đóng gói: thư mục `dist\OGK\` (chép **cả thư mục**, không chỉ `OGK.exe`). Thư mục này **không có trên GitHub**
+(bị `.gitignore`). Nếu bạn vừa tải mã nguồn về:
+
+1. Nhấp đúp `CHAY-DEMO.bat` một lần để tạo `.venv` và cài thư viện (xem [README](../README.md#chạy-thử-trong-3-bước)).
+   Chỉ cần chạy thử thì dừng ở đây: demo từ mã nguồn giống hệt `OGK.exe demo`.
+2. Muốn có `OGK.exe` để chép sang máy khác: `powershell -ExecutionPolicy Bypass -File packaging\build.ps1`
+   (tự cài PyInstaller, mất vài phút) → `dist\OGK\OGK.exe`.
 
 ## 1. Thử nhanh (an toàn cho máy thật)
 

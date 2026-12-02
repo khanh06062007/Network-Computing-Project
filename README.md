@@ -2,63 +2,149 @@
 
 > "Công cụ đồng hành, không phải phần mềm theo dõi lén."
 
-Đồ án môn Mạng máy tính: agent Windows (đếm giờ, chặn ứng dụng, lọc DNS) + server FastAPI + dashboard phụ huynh. Trẻ luôn biết mình đang được hỗ trợ, xem được cùng báo cáo và nhật ký thay đổi luật như phụ huynh. Đề bài: [docs/spec.md](docs/spec.md) · Lộ trình: [docs/superpowers/plans/2026-11-25-00-roadmap.md](docs/superpowers/plans/2026-11-25-00-roadmap.md).
+Đồ án môn Mạng máy tính. OGK gồm ba phần: **agent** chạy trên máy Windows của trẻ (đếm giờ, chặn ứng dụng, lọc DNS), **server** FastAPI, và **dashboard** web cho phụ huynh. Trẻ luôn biết mình đang được hỗ trợ, xem được báo cáo và nhật ký thay đổi luật giống như phụ huynh.
 
-**Trạng thái:** đủ các phần của đề (server, agent, lọc DNS, chặn ứng dụng, tray, dashboard, TLS + ghim chứng chỉ, AES-GCM, DPAPI). Thử nhanh: `dist\OGK\OGK.exe demo` — xem [packaging/README-TEST.md](packaging/README-TEST.md). Đối chiếu tiêu chí: [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md). **Hướng dẫn sử dụng có hình ảnh: [docs/HUONG-DAN.md](docs/HUONG-DAN.md).**
+<p align="center">
+  <img src="docs/img/web-chi-tiet-tre.png" width="68%" alt="Dashboard phụ huynh">
+  <img src="docs/img/tray-hom-nay.png" width="29%" alt="Cửa sổ của trẻ trên khay hệ thống">
+</p>
 
-## Cài đặt (Windows, CPython 3.11)
+---
+
+## Chạy thử trong 3 bước
+
+Không cần biết lập trình. Chế độ demo **an toàn cho máy thật**: không khóa màn hình, không tắt ứng dụng, không đổi DNS của máy.
+
+```mermaid
+flowchart LR
+    A["1 · Cài Python 3.11"] --> B["2 · Tải mã nguồn<br/>về C:\OGK"] --> C["3 · Nhấp đúp<br/>CHAY-DEMO.bat"] --> D["Trình duyệt mở<br/>dashboard"]
+```
+
+### Bước 1 — Cài Python 3.11 (một lần)
+
+1. Vào <https://www.python.org/downloads/windows/>, tải **Python 3.11.x — Windows installer (64-bit)**.
+2. Chạy file cài, **tick ô "Add python.exe to PATH"** ở màn hình đầu, rồi bấm **Install Now**.
+3. Kiểm tra: mở PowerShell, gõ `py -3.11 --version` → hiện `Python 3.11.x` là được.
+
+> Dùng bản tải từ python.org. Python của MSYS/MinGW/Git Bash không chạy được (thiếu `pywin32` cho Windows).
+
+### Bước 2 — Tải mã nguồn
+
+**Cách A — không cần Git:** trên trang GitHub, bấm nút xanh **Code** → **Download ZIP**. Chuột phải file ZIP → **Extract All…** → giải nén vào `C:\OGK`.
+
+**Cách B — có Git:**
+
+```powershell
+git clone https://github.com/khanh06062007/Network-Computing-Project.git C:\OGK
+```
+
+Nên để ở thư mục ngắn như `C:\OGK`, không để trong OneDrive (khi cài service thật, tài khoản SYSTEM không đọc được OneDrive).
+
+### Bước 3 — Nhấp đúp `CHAY-DEMO.bat`
+
+Mở thư mục `C:\OGK`, **nhấp đúp `CHAY-DEMO.bat`**. Nếu Windows hỏi *"Do you want to run this file?"* thì bấm **Run** (file tải từ Internet nên Windows hỏi lại).
+
+| Lần chạy | Việc diễn ra | Thời gian |
+|---|---|---|
+| **Lần đầu** | Tự tạo môi trường `.venv` và cài thư viện (cần Internet), rồi chạy demo | 1–3 phút |
+| **Các lần sau** | Vào demo ngay | ~15 giây |
+
+Khi demo chạy:
+
+- Trình duyệt tự mở <http://127.0.0.1:8770/web/login>. Đăng nhập bằng **`phuhuynh@example.com`** / **`matkhau-demo-123`**.
+- Biểu tượng OGK xuất hiện ở khay hệ thống (góc phải thanh tác vụ). Chuột phải để xem cửa sổ của trẻ.
+- Trẻ mẫu "Bé An" có hạn mức 5 phút/ngày, nên sau khoảng 5 phút bạn sẽ thấy cảnh báo, cửa sổ "Còn 60 giây", rồi dòng `KHÓA MÁY (demo)` trong cửa sổ đen (không khóa thật).
+- Dừng: bấm **Ctrl+C** trong cửa sổ đen (Windows hỏi *Terminate batch job* → gõ `Y`).
+
+<p align="center"><img src="docs/img/web-dang-nhap.png" width="80%" alt="Trang đăng nhập phụ huynh"></p>
+
+Muốn biết nên thử những gì, xem **[Hướng dẫn sử dụng có hình ảnh](docs/HUONG-DAN.md)** (mục 6 có kịch bản demo theo từng tiêu chí của đề).
+
+### Gặp lỗi?
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| `[LOI] Khong tim thay Python 3.11 tro len` | Làm lại Bước 1, nhớ tick **Add python.exe to PATH**. Cài xong thì đóng và mở lại thư mục. |
+| `[LOI] Cai thu vien that bai` | Kiểm tra mạng rồi nhấp đúp lại; script tự cài lại phần còn thiếu. |
+| `Không chạy được server ở cổng 8770 (cổng bận?)` | Đang có một demo khác chạy. Đóng cửa sổ đó (hoặc khởi động lại máy) rồi chạy lại. |
+| Trình duyệt không tự mở | Tự mở <http://127.0.0.1:8770/web/login>. |
+| Muốn làm lại dữ liệu demo từ đầu | Mở PowerShell trong `C:\OGK`, chạy `.\CHAY-DEMO.bat --reset`. |
+| Cài thư viện hỏng, muốn cài lại sạch | Xóa thư mục `C:\OGK\.venv` rồi nhấp đúp `CHAY-DEMO.bat`. |
+
+---
+
+## Bước tiếp theo
+
+| Muốn làm gì | Đọc |
+|---|---|
+| Xem từng màn hình và cách dùng | [docs/HUONG-DAN.md](docs/HUONG-DAN.md) |
+| Đóng gói thành `OGK.exe` để chép sang máy khác (máy đó không cần Python) | Chạy `CHAY-DEMO.bat` một lần, rồi `powershell -ExecutionPolicy Bypass -File packaging\build.ps1` → thư mục `dist\OGK\` (chép **cả thư mục**). Cách dùng: [packaging/README-TEST.md](packaging/README-TEST.md) |
+| Cài thật lên máy của trẻ (khóa thật, đổi DNS) — nên dùng máy ảo | [docs/TEST-MAY-TRE.md](docs/TEST-MAY-TRE.md) (37 bước kiểm tra) |
+| Đối chiếu tiêu chí chấm của đề | [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md) · đề bài: [docs/spec.md](docs/spec.md) |
+| Giao thức agent ↔ server, quyền riêng tư | [docs/PROTOCOL.md](docs/PROTOCOL.md) · [PRIVACY.md](PRIVACY.md) |
+
+### Cấu trúc thư mục
+
+```text
+CHAY-DEMO.bat      nhấp đúp để chạy thử
+ogk/server/        server FastAPI + dashboard (templates/, web/static/)
+ogk/agent/         agent Windows: đếm giờ, chặn ứng dụng, proxy DNS, service
+ogk/tray/          biểu tượng khay và các cửa sổ cho trẻ
+ogk/common/        chính sách ký Ed25519 dùng chung
+scripts/           sinh khóa/TLS, cài agent, đánh giá lọc DNS
+packaging/         đóng gói OGK.exe (PyInstaller)
+data/              danh mục tên miền theo nhóm
+docs/              hướng dẫn, đề bài, tiêu chí, giao thức
+tests/             346 test (pytest)
+```
+
+---
+
+## Dành cho người phát triển
+
+Cài thủ công (thay cho `CHAY-DEMO.bat`) kèm công cụ test và đóng gói:
 
 ```powershell
 py -3.11 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
-.venv\Scripts\python scripts\gen_signing_key.py certs\policy_signing.pem
-copy .env.example .env   # rồi sửa OGK_JWT_SECRET
+.venv\Scripts\python -m pytest -q
+.venv\Scripts\python -m ogk demo          # giống CHAY-DEMO.bat
 ```
 
-Python của msys/MinGW không dùng được (pywin32 cho agent cần CPython bản Windows).
+### Chạy server riêng
 
-## Chạy
+HTTP cục bộ, xem API qua Swagger tại <http://localhost:8000/docs>:
 
 ```powershell
+.venv\Scripts\python scripts\gen_signing_key.py certs\policy_signing.pem
+copy .env.example .env   # rồi sửa OGK_JWT_SECRET, đặt OGK_COOKIE_SECURE=false
 .venv\Scripts\python -m uvicorn --factory ogk.server.main:make_app --port 8000
 ```
 
-Mở <http://localhost:8000/docs> để thử API bằng Swagger.
-
-### Chạy với TLS (lab)
+Có TLS (dùng trong LAN):
 
 ```powershell
 .venv\Scripts\python scripts\gen_tls.py --out certs --host localhost --host 127.0.0.1 --host 192.168.1.10
 .venv\Scripts\python -m ogk.server --host 0.0.0.0 --port 8443 --tls-dir certs
 ```
 
-`gen_tls.py` tạo CA tự ký (`ca.pem`/`ca.key`, 10 năm) và chứng chỉ server (`server.pem`/`server.key`, 825 ngày, SAN cho mọi `--host`), rồi in SHA-256 của `server.pem` để agent ghim. Server chỉ nhận TLS ≥ 1.2. Chép `ca.pem` sang máy của trẻ; không chép `*.key`. Thêm `--host` cho IP LAN của server, sinh lại khi IP đổi. `--no-tls` chạy HTTP thường (khi đó đặt `OGK_COOKIE_SECURE=false`).
+`gen_tls.py` tạo CA tự ký (`ca.pem`/`ca.key`, 10 năm) và chứng chỉ server (`server.pem`/`server.key`, 825 ngày, SAN cho mọi `--host`), rồi in SHA-256 của `server.pem` để agent ghim. Server chỉ nhận TLS ≥ 1.2. Chép `ca.pem` sang máy của trẻ, **không** chép `*.key`. Sinh lại khi IP LAN của server đổi.
 
-Trường nhạy cảm trong CSDL (tên trẻ, lời nhắn/phản hồi yêu cầu, nội dung nhật ký kiểm toán) được mã hóa AES-GCM. Khóa lấy từ `OGK_DATA_KEY`; nếu không đặt, trên Windows server tự tạo khóa và bọc bằng DPAPI vào `certs\data_key.dpapi` (cạnh khóa ký). Mất khóa là mất dữ liệu đã mã hóa.
+Trường nhạy cảm trong CSDL (tên trẻ, lời nhắn/phản hồi yêu cầu, nội dung nhật ký kiểm toán) được mã hóa AES-GCM. Khóa lấy từ `OGK_DATA_KEY`; nếu không đặt, trên Windows server tự tạo khóa và bọc bằng DPAPI vào `certs\data_key.dpapi`. Mất khóa là mất dữ liệu đã mã hóa.
+
+### Cài agent dạng service từ mã nguồn
+
+Các bước đầy đủ (ghép đôi có TLS + ghim chứng chỉ, khóa thư mục dữ liệu, tắt DoH, cài service, gỡ cài): [packaging/README-TEST.md](packaging/README-TEST.md) mục 3 và [docs/TEST-MAY-TRE.md](docs/TEST-MAY-TRE.md). Tóm tắt, trong PowerShell **Run as Administrator** trên máy của trẻ:
 
 ```powershell
-.venv\Scripts\python -m pytest -q
+.venv\Scripts\python -m ogk.agent enroll --server https://IP-SERVER:8443 --code MA8KYTU `
+    --pubkey certs\policy_signing.pub.pem --ca certs\ca.pem --pin <SHA-256>
+powershell -ExecutionPolicy Bypass -File scripts\install_agent.ps1        # gỡ: thêm -Uninstall
 ```
 
-## Cài agent trên máy của trẻ
+**Tài khoản của trẻ phải là Standard User.** Thư mục `%ProgramData%\OGK` (chứa token thiết bị) chỉ SYSTEM và Administrators truy cập được. Log ở `%ProgramData%\OGK\agent.log`.
 
-1. Chép cả thư mục dự án ra ổ thường (ví dụ `C:\OGK`). Service chạy bằng tài khoản SYSTEM có thể không đọc được file trong OneDrive.
-2. Tạo venv và cài như trên, rồi chép `certs\policy_signing.pub.pem` từ server sang.
-3. Phụ huynh tạo mã ghép trên server, rồi ghép đôi trong PowerShell **Administrator**:
-
-   ```powershell
-   .venv\Scripts\python -m ogk.agent enroll --server http://IP-SERVER:8000 --code MA8KYTU --pubkey certs\policy_signing.pub.pem
-   powershell -ExecutionPolicy Bypass -File scripts\install_agent.ps1
-   ```
-
-4. Kiểm tra: `sc query OGKAgent` báo RUNNING; `.venv\Scripts\python -m ogk.agent status`; log ở `%ProgramData%\OGK\agent.log`.
-5. Gỡ: `scripts\install_agent.ps1 -Uninstall` (thêm `-Purge` để xóa luôn dữ liệu).
-
-Thử nhanh không cần service: `scripts\demo_setup.py` tạo sẵn phụ huynh + trẻ + quota + mã ghép, rồi `.venv\Scripts\python -m ogk.agent run --no-lock` (chỉ in "KHÓA MÁY" thay vì khóa thật; đặt `OGK_AGENT_DATA` sang thư mục khác để không đụng `%ProgramData%`).
-
-**Tài khoản của trẻ phải là Standard User**, không thuộc nhóm Administrators. Thư mục `%ProgramData%\OGK` (chứa token thiết bị) chỉ SYSTEM và Administrators truy cập được. Service chạy bằng `python.exe` gốc nên nên cài Python 3.11 "for all users" (vào `Program Files`) và đặt dự án ở thư mục trẻ không ghi được.
-
-## Biến môi trường
+### Biến môi trường
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
@@ -70,7 +156,7 @@ Thử nhanh không cần service: `scripts\demo_setup.py` tạo sẵn phụ huyn
 | `OGK_AGENT_DATA` | `%ProgramData%\OGK` | (agent) thư mục dữ liệu cục bộ |
 | `OGK_AGENT_SERVER_URL` | `http://localhost:8000` | (agent) địa chỉ server, thường lấy từ lúc `enroll` |
 
-## Luồng API chính
+### Luồng API chính
 
 | Bước | Ai gọi | Endpoint |
 |---|---|---|
@@ -82,10 +168,12 @@ Thử nhanh không cần service: `scripts\demo_setup.py` tạo sẵn phụ huyn
 | Nhịp tim 60 s, nhận phiên bản chính sách + lệnh chờ | Agent | `POST /heartbeat` |
 | Gửi sự kiện theo lô (chống trùng theo `event_id`) | Agent | `POST /events` |
 | Sửa chính sách / gửi lệnh khóa, mở, cộng giờ | Phụ huynh | `PUT /children/{id}/policy`, `POST /devices/{id}/commands` |
-| Xem nhật ký kiểm toán | Phụ huynh (trẻ: kế hoạch 4) | `GET /children/{id}/audit` |
+| Xem nhật ký kiểm toán | Phụ huynh, trẻ | `GET /children/{id}/audit` |
 | Gỡ thiết bị (thu hồi token ngay) | Phụ huynh | `DELETE /devices/{id}` |
 
-Mọi thao tác ghi của phụ huynh phải kèm header `X-CSRF-Token`.
+Mọi thao tác ghi của phụ huynh phải kèm header `X-CSRF-Token`. Lệnh khẩn (khóa/mở/cộng giờ) tới máy qua WebSocket trong vài giây.
+
+---
 
 ## Phạm vi sử dụng hợp pháp
 

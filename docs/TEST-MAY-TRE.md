@@ -30,7 +30,7 @@ Tổng thời gian: khoảng 1 giờ cho phần cài, 1–2 giờ cho toàn bộ
 
 ## Phần B — Máy chủ (máy của bạn)
 
-Mở PowerShell trong thư mục dự án, nhánh `features`.
+Cần có sẵn mã nguồn và môi trường `.venv`: nếu vừa tải từ GitHub, làm 3 bước ở [README](../README.md#chạy-thử-trong-3-bước) (cài Python 3.11, tải mã nguồn, nhấp đúp `CHAY-DEMO.bat` một lần rồi Ctrl+C). Sau đó mở PowerShell trong thư mục dự án.
 
 1. **Lấy IP LAN của máy bạn:**
 
@@ -68,7 +68,7 @@ Mở PowerShell trong thư mục dự án, nhánh `features`.
    - Ở trang chi tiết trẻ bấm **Tạo mã ghép 8 ký tự** — mã sống 10 phút, nên làm bước này ngay trước Phần C.
 
 6. **Chép sang máy ảo** (thư mục chia sẻ VirtualBox, USB, hoặc nén zip):
-   - cả thư mục `dist\OGK\` → `C:\OGK\` (tạo lại bản build mới nhất bằng `powershell -ExecutionPolicy Bypass -File packaging\build.ps1`)
+   - cả thư mục `dist\OGK\` → `C:\OGK\`. Trên GitHub không có `dist\` (bị `.gitignore`), nên tự build trên máy bạn: `powershell -ExecutionPolicy Bypass -File packaging\build.ps1` (vài phút). Máy ảo **không cần cài Python**.
    - `certs\ca.pem` và `certs\policy_signing.pub.pem` → `C:\OGK\certs\`
    - **Không** chép `policy_signing.pem`, `ca.key`, `server.key` (khóa bí mật của server).
 
