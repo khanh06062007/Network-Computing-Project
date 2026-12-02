@@ -1,6 +1,6 @@
 # STATUS — bảng việc chung (Claude Code ↔ Antigravity)
 
-Luật: [AGENTS.md](AGENTS.md). Hợp đồng interface: [kế hoạch 3–6](docs/superpowers/plans/2026-11-27-03-remaining.md). Hạn nộp **thứ Tư 16/12/2026**.
+Luật: [AGENTS.md](AGENTS.md). Hợp đồng interface: [kế hoạch 3–6](docs/plans/2026-11-27-03-remaining.md). Hạn nộp **thứ Tư 16/12/2026**.
 
 Trạng thái WP: `TODO` → `CLAIMED (ai, khi nào)` → `DONE (chờ review)` → `MERGED` | `CHANGES` (có lỗi cần sửa, xem danh sách bên dưới).
 
