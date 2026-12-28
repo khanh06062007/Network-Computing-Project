@@ -34,7 +34,7 @@ class WsCommandClient:
 
     def __init__(
         self,
-        ws_url: str,
+        ws_url: str | Callable[[], str],
         token_provider: Callable[[], str],
         on_command: Callable[[dict], None],
         stop: threading.Event,
@@ -46,8 +46,9 @@ class WsCommandClient:
         mono: Callable[[], float] = time.monotonic,
         ssl_context: ssl.SSLContext | None = None,
         check_peer: Callable[[bytes], None] | None = None,
+        tls_name: str | None = None,
     ) -> None:
-        self.ws_url = ws_url
+        self.ws_url = ws_url if callable(ws_url) else lambda: ws_url  # hỏi lại mỗi lần nối (server có thể đổi IP)
         self.token_provider = token_provider
         self.on_command = on_command
         self.stop = stop
@@ -58,6 +59,7 @@ class WsCommandClient:
         self.mono = mono
         self.ssl_context = ssl_context
         self.check_peer = check_peer  # nhận DER chứng chỉ server, raise PinMismatch nếu không khớp
+        self.tls_name = tls_name  # tên cố định trong SAN, thay cho địa chỉ trong URL
 
     def run_forever(self) -> None:
         delay = self.min_backoff
@@ -68,7 +70,9 @@ class WsCommandClient:
                     self.refresh_auth()
                 headers = {"Authorization": f"Bearer {self.token_provider()}"}
                 tls = {"ssl": self.ssl_context} if self.ssl_context is not None else {}
-                with self.connect_fn(self.ws_url, additional_headers=headers, **tls) as ws:
+                if tls and self.tls_name:
+                    tls |= {"server_hostname": self.tls_name, "proxy": None}
+                with self.connect_fn(self.ws_url(), additional_headers=headers, **tls) as ws:
                     if self.check_peer is not None:  # raise → thoát with → đóng kết nối, thử lại theo backoff
                         self.check_peer(ws.socket.getpeercert(binary_form=True))
                     connected_at = self.mono()

@@ -4,6 +4,17 @@ Luật: [AGENTS.md](AGENTS.md). Hợp đồng interface: [kế hoạch 3–6](do
 
 Trạng thái WP: `TODO` → `CLAIMED (ai, khi nào)` → `DONE (chờ review)` → `MERGED` | `CHANGES` (có lỗi cần sửa, xem danh sách bên dưới).
 
+## Đang làm — kế hoạch 4: đóng gói một-chạm (28/12)
+
+Hợp đồng: [docs/plans/2026-12-28-04-dong-goi.md](docs/plans/2026-12-28-04-dong-goi.md). Hạn nộp mới: **22:00 thứ Ba 29/12/2026**.
+
+| WP | Việc | Trạng thái |
+|---|---|---|
+| WP-I | Agent tự tìm server khi đổi IP | MERGED (chưa commit) |
+| WP-II | App phụ huynh `OGK-PhuHuynh.exe` | MERGED (chưa commit) |
+| WP-III | Bộ cài máy của con `CaiDat-OGK.exe` | MERGED (chưa commit) |
+| WP-IV | Build, chạy thử bản đóng gói, tài liệu | Build xong, 496 test pass, hai exe tự kiểm đạt. Còn: cài thật trên máy ảo |
+
 ## Đã xong (nhánh `features`)
 
 - **28/11: tất cả WP A–H MERGED, 344 test pass, review cuối không còn Critical/Important.** Việc còn lại: người dùng test `OGK.exe`, cài service trên máy ảo, viết báo cáo.

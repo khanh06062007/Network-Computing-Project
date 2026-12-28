@@ -1,15 +1,24 @@
+import functools
+import json
 from datetime import datetime, timezone
 
 import httpx
 import pytest
 from conftest import login, make_child, new_code
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
+from test_find_server import (  # noqa: F401
+    certs, dead_url, generate, https_server, loopback, no_broadcast, port_of, udp_responder)
 
+from ogk.agent import discovery
 from ogk.agent.clock import TrustedClock
+from ogk.agent.config import AgentSettings
 from ogk.agent.policy_cache import PolicyCache
+from ogk.agent.runner import server_client
 from ogk.agent.store import LocalStore
 from ogk.agent.sync import DeviceRevoked, ServerClient, Syncer
+from ogk.common.pairing import discovery_reply
 from ogk.common.policy import default_policy_body
 from ogk.server.models import Event
 
@@ -159,3 +168,64 @@ def test_commands_kept_when_policy_step_crashes(agent, monkeypatch):
 
     monkeypatch.setattr(agent.cache, "accept", boom)
     assert [c["kind"] for c in agent.syncer.sync_once("active", 0)] == ["lock"]
+
+
+def _paired(tmp_path, certs, url, *, name="ogk-server", server_urls=()):  # noqa: F811
+    """Syncer đã ghép với server ở `url` (chứng chỉ không chứa IP)."""
+    store = LocalStore(tmp_path / "moved.db")
+    kv = {"tls_pin": certs[1], "server_url": url, "server_urls": json.dumps(list(server_urls)),
+          "access_token": "bi-mat", "refresh_token": "r", "device_id": "5"}
+    for k, v in {**kv, **({"tls_name": name} if name else {})}.items():
+        store.set(k, v)
+    sc = server_client(AgentSettings(data=tmp_path, server_url=url, ca_path=certs[0] / "ca.pem"), store)
+    cache = PolicyCache(store, Ed25519PrivateKey.generate().public_key(), child_id=1)
+    return Syncer(sc, store, cache, TrustedClock(store)), store
+
+
+def test_server_moved_found_by_udp_and_saved(certs, tmp_path, loopback, monkeypatch):  # noqa: F811
+    with https_server(certs[0]) as srv, \
+            udp_responder(lambda q: [discovery_reply(q, certs[1], port_of(srv.url))]) as port:
+        monkeypatch.setattr(discovery, "find_server", functools.partial(discovery.find_server, port=port))
+        syncer, store = _paired(tmp_path, certs, dead_url())
+        assert [c["kind"] for c in syncer.sync_once("active", 0)] == ["lock"]  # heartbeat lại ngay
+        assert store.get("server_url") == srv.url and str(syncer.client.http.base_url).rstrip("/") == srv.url
+        assert srv.seen == [("/health", None), ("/heartbeat", "Bearer bi-mat")]
+
+
+def test_server_moved_found_in_saved_urls(certs, tmp_path):  # noqa: F811
+    with https_server(certs[0]) as srv:
+        syncer, store = _paired(tmp_path, certs, dead_url(), server_urls=[srv.url])
+        assert syncer.sync_once("active", 0)
+        assert store.get("server_url") == srv.url
+
+
+def test_impostor_never_gets_token(certs, tmp_path):  # noqa: F811
+    generate(tmp_path / "other", ["ogk-server"])
+    old = dead_url()
+    with https_server(tmp_path / "other") as evil:
+        syncer, store = _paired(tmp_path, certs, old, server_urls=[evil.url])
+        assert syncer.sync_once("active", 0) == []
+        assert evil.seen == [] and store.get("server_url") == old
+
+
+def test_search_at_most_once_per_30s_and_only_with_tls_name(certs, tmp_path, monkeypatch):  # noqa: F811
+    calls = []
+    monkeypatch.setattr(discovery, "find_server", lambda *a, **k: calls.append(a))
+    syncer, _ = _paired(tmp_path, certs, dead_url())
+    now = [1000.0]
+    syncer.mono = lambda: now[0]
+    for t, expected in [(1000.0, 1), (1029.0, 1), (1030.0, 2)]:
+        now[0] = t
+        assert syncer.sync_once("active", 0) == []
+        assert len(calls) == expected
+    legacy, _ = _paired(tmp_path / "cu", certs, dead_url(), name=None)
+    assert legacy.sync_once("active", 0) == [] and len(calls) == 2
+
+
+def test_pin_mismatch_triggers_search_and_still_logs_event(certs, tmp_path, monkeypatch):  # noqa: F811
+    calls = []
+    monkeypatch.setattr(discovery, "find_server", lambda *a, **k: calls.append(a))
+    with https_server(certs[0]) as srv:
+        syncer, store = _paired(tmp_path, (certs[0], "00" * 32), srv.url)
+        assert syncer.sync_once("active", 0) == [] and len(calls) == 1 and srv.seen == []
+    assert [e["subject"] for e in store.pending_events()] == ["tls_pin_mismatch"]

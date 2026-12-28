@@ -1,11 +1,14 @@
 """Kiểm thử cho ogk.agent.wsclient (TDD)."""
 import json
+import ssl
 import threading
 import time
 
 import pytest
+from test_find_server import certs  # noqa: F401
 from websockets.sync.server import serve
 
+from ogk.agent.tls import make_ssl_context
 from ogk.agent.wsclient import WsCommandClient, to_ws_url
 
 
@@ -135,3 +138,26 @@ def test_wsclient_backoff_reset_only_after_30s_alive(alive_sec, expected):
 
     assert waits == expected
     assert cmds == [{"type": "command", "id": 1, "kind": "lock", "arg": 0}]
+
+
+def test_tls_name_and_url_reread_on_each_connect(certs):  # noqa: F811
+    """Chứng chỉ không có IP vẫn nối được nhờ tls_name; địa chỉ mới được dùng ở lần nối kế tiếp."""
+    d, _ = certs
+    srv_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    srv_ctx.load_cert_chain(d / "server.pem", d / "server.key")
+    got, stop = threading.Event(), threading.Event()
+
+    def handler(ws):
+        ws.send(json.dumps({"type": "command", "id": 1, "kind": "lock"}))
+        stop.wait(5)
+
+    with serve(handler, "127.0.0.1", 0, ssl=srv_ctx) as srv:
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        urls = ["wss://127.0.0.1:1/ws/device", f"wss://127.0.0.1:{srv.socket.getsockname()[1]}/ws/device"]
+        t = WsCommandClient(lambda: urls.pop(0) if len(urls) > 1 else urls[0], token_provider=lambda: "t",
+                            on_command=lambda c: got.set(), stop=stop, ssl_context=make_ssl_context(d / "ca.pem"),
+                            tls_name="ogk-server", min_backoff=0.05).start()
+        ok = got.wait(6)
+        stop.set()
+        t.join(3)
+    assert ok

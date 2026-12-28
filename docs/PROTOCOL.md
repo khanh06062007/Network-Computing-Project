@@ -27,7 +27,7 @@ Tài liệu mô tả **đúng code hiện tại** (`ogk/server/routes_*.py`, `og
 ```
 
 Ba kênh tin cậy:
-- **Agent ↔ server:** JWT thiết bị + chữ ký Ed25519 trên chính sách. TLS 1.2+ và ghim chứng chỉ **(đang hoàn thiện)**.
+- **Agent ↔ server:** JWT thiết bị + chữ ký Ed25519 trên chính sách. TLS 1.2+, CA riêng và ghim SHA-256 của chứng chỉ server.
 - **Phụ huynh ↔ server:** cookie phiên HttpOnly + CSRF.
 - **Tray ↔ agent:** chỉ loopback + token cục bộ.
 
@@ -82,6 +82,32 @@ sequenceDiagram
     A->>S: GET /policy
     S-->>A: {policy, signature}  → kiểm Ed25519 rồi mới áp
 ```
+
+### 3.1. Gói ghép đôi và tìm lại server khi đổi IP
+
+Áp dụng cho máy cài bằng `CaiDat-OGK.exe`. Danh tính của server không phải là địa chỉ IP mà gồm ba thứ: CA riêng, SHA-256 của chứng chỉ, và tên cố định `ogk-server` trong SAN.
+
+`ghep-doi.json` (`ogk/common/pairing.py`) chỉ chứa thông tin công khai:
+
+| Trường | Ý nghĩa |
+|---|---|
+| `urls` | Mọi địa chỉ IPv4 của máy phụ huynh lúc tạo bộ cài |
+| `pin` | SHA-256 của chứng chỉ server |
+| `ca_pem`, `pubkey_pem` | Chứng chỉ CA và khóa công khai kiểm chữ ký chính sách |
+| `tls_name` | `ogk-server`, tên dùng cho SNI và kiểm SAN thay cho IP trong URL |
+
+Tìm server, cổng UDP **8444**:
+
+```text
+Agent  → broadcast   OGK? <pin>
+Server → agent       OGK! <pin> <cổng HTTPS>     (chỉ trả lời khi pin đúng là của mình)
+```
+
+- Agent thử song song các địa chỉ đã biết và địa chỉ vừa trả lời. Câu trả lời UDP **chỉ là gợi ý**: không có chữ ký nên ai trong LAN cũng giả được. Agent chỉ chọn địa chỉ sau khi `GET /health` qua TLS đúng CA, đúng tên và đúng pin.
+- Mã ghép và token không bao giờ được gửi trước bước kiểm đó.
+- Đang chạy mà mất kết nối thì agent tìm lại, tối đa 30 giây một lần. Trong lúc chờ, agent vẫn áp chính sách đã lưu.
+- Broadcast không đi qua router hoặc NAT của máy ảo. Khi đó agent dựa vào danh sách `urls`.
+- Thiết bị ghép theo cách cũ (không có `tls_name`) giữ nguyên hành vi: nối đúng một URL.
 
 Sau 15 phút, `POST /token/refresh {"device_id": 3, "refresh_token": "Yq3..."}` → `200 {"access_token", "refresh_token" (mới), "expires_in": 900}`. Refresh token cũ vô hiệu. Sai token → `401`, thiết bị đã gỡ → `403`.
 

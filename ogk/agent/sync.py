@@ -1,18 +1,21 @@
 """Đồng bộ với server: heartbeat, tải chính sách đã ký, gửi lô sự kiện; tự refresh token, chịu mất mạng."""
 from datetime import datetime
 
+import json
 import logging
 import ssl
 import time
 
 import httpx
 
+from ogk.agent import discovery
 from ogk.agent.clock import TrustedClock
 from ogk.agent.policy_cache import PolicyCache
 from ogk.agent.store import LocalStore
 from ogk.agent.tls import PinMismatch
 
 BATCH = 500
+FIND_EVERY_SEC = 30
 log = logging.getLogger("ogk.agent")
 
 
@@ -52,17 +55,44 @@ class ServerClient:
 
 
 class Syncer:
-    def __init__(self, client: ServerClient, store: LocalStore, cache: PolicyCache, clock: TrustedClock):
+    def __init__(self, client: ServerClient, store: LocalStore, cache: PolicyCache, clock: TrustedClock,
+                 mono=time.monotonic):
         self.client, self.store, self.cache, self.clock = client, store, cache, clock
-        self._pin_event_at = float("-inf")
+        self.mono = mono
+        self._pin_event_at = self._find_at = float("-inf")
 
     def _json(self, method: str, path: str, **kw) -> dict:
         return self.client.request(method, path, **kw).raise_for_status().json()
 
+    def _find_server(self) -> bool:
+        """Server đổi IP: tìm lại trong LAN (tối đa 1 lần/30 s). Thiết bị cũ không có tls_name: bỏ qua."""
+        tls_name, pin, ctx = self.store.get("tls_name"), self.store.get("tls_pin"), self.client.ssl_context
+        m = self.mono()
+        if not (tls_name and pin and ctx) or m - self._find_at < FIND_EVERY_SEC:
+            return False
+        self._find_at = m
+        urls = [str(self.client.http.base_url).rstrip("/"), *json.loads(self.store.get("server_urls") or "[]")]
+        url = discovery.find_server(ctx, pin, tls_name, urls)
+        if url is None:
+            return False
+        if url != urls[0]:
+            log.info("Server đã chuyển sang %s", url)
+            self.client.http.base_url = url  # một phép gán: luồng WebSocket/IPC thấy địa chỉ cũ hoặc mới, cả hai hợp lệ
+            self.store.set("server_url", url)
+        return True
+
+    def _heartbeat(self, status: str, used_sec: int) -> dict:
+        return self._json("POST", "/heartbeat", json={"policy_version": self.cache.version,
+                                                      "quota_used_sec": used_sec, "status": status})
+
     def sync_once(self, status: str, used_sec: int) -> list[dict]:
         try:
-            hb = self._json("POST", "/heartbeat", json={"policy_version": self.cache.version,
-                                                        "quota_used_sec": used_sec, "status": status})
+            try:
+                hb = self._heartbeat(status, used_sec)
+            except (httpx.TransportError, PinMismatch):
+                if not self._find_server():
+                    raise
+                hb = self._heartbeat(status, used_sec)
         except httpx.HTTPError:
             return []  # ngoại tuyến / server lỗi: thử lại ở nhịp sau
         except PinMismatch as exc:  # có thể bị chặn giữa đường: coi như ngoại tuyến, không áp gì

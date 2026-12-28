@@ -28,7 +28,7 @@ from ogk.agent.limiter import Decision, Limiter
 from ogk.agent.policy_cache import PolicyCache
 from ogk.agent.store import LocalStore
 from ogk.agent.sync import DeviceRevoked, ServerClient, Syncer
-from ogk.agent.tls import check_pin, make_ssl_context
+from ogk.agent.tls import check_pin, make_ssl_context, pin_at_handshake, response_cert
 from ogk.agent.wsclient import WsCommandClient, to_ws_url
 
 log = logging.getLogger("ogk.agent")
@@ -472,13 +472,14 @@ class Agent:
         if self.syncer is not None and str(self.syncer.client.http.base_url):
             ctx = self.syncer.client.ssl_context
             WsCommandClient(
-                to_ws_url(str(self.syncer.client.http.base_url)),
+                lambda: to_ws_url(str(self.syncer.client.http.base_url)),  # base_url đổi khi tìm lại được server
                 token_provider=lambda: self.store.get("access_token") or "",
                 on_command=self.commands.put,
                 stop=stop,
                 refresh_auth=self._refresh_identity,
                 ssl_context=ctx,
                 check_peer=(lambda der: check_pin(self.store, der)) if ctx is not None else None,
+                tls_name=self.store.get("tls_name"),
             ).start()
 
         if self.syncer is not None:
@@ -498,17 +499,26 @@ def open_store(settings: AgentSettings) -> LocalStore:
 
 
 def server_client(settings: AgentSettings, store: LocalStore) -> ServerClient:
-    """https: chỉ tin CA trong data dir + ghim vân tay (F5); http: chỉ cho demo trong lab."""
+    """https: chỉ tin CA trong data dir + ghim vân tay (F5); http: chỉ cho demo trong lab.
+
+    Có kv tls_name: kiểm chứng chỉ theo tên cố định đó thay cho địa chỉ IP trong URL.
+    """
     if not settings.server_url.lower().startswith("https://"):
         log.warning("Kết nối server qua http:// không mã hóa — chỉ dùng cho demo trong lab.")
         return ServerClient(httpx.Client(base_url=settings.server_url, timeout=10), store)
     ctx = make_ssl_context(settings.ca if settings.ca.exists() else None)
 
     def pin_hook(response: httpx.Response) -> None:
-        ssl_obj = response.extensions["network_stream"].get_extra_info("ssl_object")
-        check_pin(store, ssl_obj.getpeercert(True))  # ssl_object nội bộ: không nhận keyword
+        check_pin(store, response_cert(response))
 
-    http = httpx.Client(base_url=settings.server_url, timeout=10, verify=ctx, event_hooks={"response": [pin_hook]})
+    hooks = {"response": [pin_hook]}
+    tls_name = store.get("tls_name")
+    if tls_name:
+        pin_at_handshake(ctx, store)
+        hooks["request"] = [lambda request: request.extensions.update(sni_hostname=tls_name)]
+    # server gia đình nằm trong LAN: không đi qua proxy của hệ thống (proxy cũng bỏ qua sni_hostname)
+    http = httpx.Client(base_url=settings.server_url, timeout=10, verify=ctx, event_hooks=hooks,
+                        trust_env=not tls_name)
     return ServerClient(http, store, ssl_context=ctx)
 
 

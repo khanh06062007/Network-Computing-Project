@@ -799,3 +799,31 @@ def test_paused_skips_quota_runout(tmp_path):
     env.agent.paused = True
     env.run(10)
     assert env.lock_calls == []
+
+
+def test_ws_follows_new_server_url_and_tls_name(tmp_path, monkeypatch):
+    """run_forever đưa tls_name và địa chỉ hiện hành (đổi được) cho WebSocket."""
+    import threading
+    from types import SimpleNamespace
+    from ogk.agent import runner
+
+    got = {}
+
+    class FakeWs:
+        def __init__(self, url, **kw):
+            got.update(kw, url=url)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(runner, "WsCommandClient", FakeWs)
+    env = Env(tmp_path)
+    env.store.set("tls_name", "ogk-server")
+    http = SimpleNamespace(base_url="https://10.0.0.1:8443/")
+    env.agent.syncer = SimpleNamespace(client=SimpleNamespace(http=http, ssl_context=object()))
+    monkeypatch.setattr(env.agent, "sync", lambda: stop.set())
+    stop = threading.Event()
+    env.agent.run_forever(stop)
+    assert got["tls_name"] == "ogk-server" and got["url"]() == "wss://10.0.0.1:8443/ws/device"
+    http.base_url = "https://10.0.0.2:8443"
+    assert got["url"]() == "wss://10.0.0.2:8443/ws/device"

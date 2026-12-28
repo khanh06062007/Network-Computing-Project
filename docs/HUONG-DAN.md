@@ -265,7 +265,34 @@ Chạy `OGK.exe demo --reset`, mở dashboard, rồi làm theo thứ tự (mỗi
 
 Phần này khóa màn hình thật, tắt ứng dụng thật và đổi DNS của máy — **nên làm trên máy ảo**. **Hướng dẫn test từng bước trên máy ảo, kèm danh sách 37 bước kiểm tra: [TEST-MAY-TRE.md](TEST-MAY-TRE.md).** Tài khoản Windows của trẻ phải là **Standard User**.
 
-### 7.1. Máy chủ (có TLS)
+### 7.1. Cách nhanh: hai file nhấp đúp
+
+Không cần Python, không cần gõ lệnh.
+
+**Trên máy của phụ huynh**
+
+1. Tải `OGK-PhuHuynh.exe` ở [trang phát hành](https://github.com/khanh06062007/Network-Computing-Project/releases/latest) rồi nhấp đúp. Cửa sổ trạng thái hiện ra và trình duyệt mở trang quản lý.
+2. Lần đầu: đăng ký tài khoản phụ huynh, thêm hồ sơ con, đặt giờ và luật.
+3. Trong cửa sổ OGK, bấm **Cho phép máy của con kết nối** (Windows hỏi quyền một lần để mở tường lửa cho mạng trong nhà).
+4. Bấm **Tạo bộ cài cho máy của con** rồi chọn chỗ lưu, ví dụ USB. Thư mục nhận được gồm `CaiDat-OGK.exe`, `ghep-doi.json` và `HUONG-DAN.txt`.
+
+**Trên máy của con**
+
+1. Chép **cả thư mục** đó sang (hoặc tải `CaiDat-OGK.exe` ở trang phát hành rồi để `ghep-doi.json` cạnh nó), nhấp đúp `CaiDat-OGK.exe`, bấm **Yes** khi Windows hỏi quyền.
+2. Trên trang quản lý, mở trang của con và bấm **Tạo mã ghép 8 ký tự** (mã sống 10 phút, dùng một lần).
+3. Nhập mã vào bộ cài, bấm **Cài đặt** và chờ báo xong.
+
+Gỡ: trên máy của con, vào **Settings → Apps → Installed apps → OGK → Uninstall**. Bộ gỡ trả lại DNS gốc trước khi xóa.
+
+**Nên biết trước**
+
+- **Windows có thể báo "Unknown publisher" hoặc "Windows protected your PC".** File chưa có chữ ký số vì chứng thư ký phần mềm phải mua. Hãy so SHA-256 (`Get-FileHash OGK-PhuHuynh.exe`) với mã ở [trang phát hành](https://github.com/khanh06062007/Network-Computing-Project/releases/latest); khớp thì bấm **More info → Run anyway**. Không khớp thì đừng chạy.
+- **Máy phụ huynh tắt thì sao?** Máy của con vẫn áp giờ và luật đã lưu, còn báo cáo được gửi bù sau. Riêng lệnh khóa/mở từ xa và duyệt thêm giờ cần máy phụ huynh đang bật. Tích **Tự chạy khi bật máy này** để khỏi phải mở lại OGK mỗi lần bật máy.
+- **Đổi mạng Wi-Fi hay router cấp IP khác thì không phải ghép lại.** Máy của con tự tìm lại máy phụ huynh trong cùng mạng và chỉ tin máy có đúng chứng chỉ đã ghép.
+- `ghep-doi.json` không chứa mật khẩu hay khóa bí mật. Người khác có file này cũng không ghép được nếu thiếu mã 8 ký tự.
+- Dữ liệu của phụ huynh nằm ở `%LOCALAPPDATA%\OGK-PhuHuynh`. Xóa thư mục này là mất tài khoản, báo cáo và phải ghép lại máy của con.
+
+### 7.2. Cách thủ công: máy chủ (có TLS)
 
 ```powershell
 .venv\Scripts\python scripts\gen_signing_key.py certs\policy_signing.pem
@@ -278,7 +305,7 @@ $env:OGK_JWT_SECRET = "<chuỗi ngẫu nhiên ≥ 32 ký tự>"
 - Lần đầu chạy, server tạo khóa mã hóa dữ liệu và in một chuỗi base64 vào log. **Lưu chuỗi đó** làm `OGK_DATA_KEY`; mất khóa là không đọc lại được tên trẻ, ghi chú và nhật ký đã mã hóa.
 - Mở `https://192.168.1.10:8443/web/register`, tạo tài khoản, hồ sơ trẻ, rồi tạo mã ghép (mục 3.4).
 
-### 7.2. Máy của trẻ
+### 7.3. Cách thủ công: máy của trẻ
 
 Chép dự án ra `C:\OGK` (không để trong OneDrive), tạo `.venv`, chép `certs\policy_signing.pub.pem` và `certs\ca.pem` từ máy chủ sang (không chép file `*.key` hay `policy_signing.pem`). Trong PowerShell **Run as Administrator**:
 
@@ -296,7 +323,7 @@ Hoặc dùng bản đóng gói: đặt `dist\OGK` ở `C:\OGK`, chạy `OGK.exe 
 
 Gỡ: `scripts\install_agent.ps1 -Uninstall` (thêm `-Purge` để xóa dữ liệu). Lệnh này khôi phục DNS gốc và gỡ policy DoH.
 
-### 7.3. Các lệnh của `OGK.exe`
+### 7.4. Các lệnh của `OGK.exe`
 
 ```text
 OGK.exe demo [--reset] [--no-browser] [--no-tray] [--once]   thử nhanh, an toàn
@@ -318,8 +345,12 @@ Xem trạng thái agent: `OGK.exe agent status` (với demo: đặt trước `$e
 | Demo báo trùng cổng 47800 | Đang có service OGKAgent thật chạy cùng máy — dừng một trong hai |
 | Agent báo "Chưa ghép đôi" | Chạy `agent enroll` với mã còn hạn (10 phút, dùng 1 lần) |
 | `enroll` thoát mã 2 khi dùng `https://` | Thiếu `--ca certs\ca.pem`, hoặc `--pin` không khớp SHA-256 của chứng chỉ server |
+| Cài bằng `CaiDat-OGK.exe`: báo không tìm thấy máy phụ huynh | Hai máy phải cùng mạng, `OGK-PhuHuynh.exe` đang chạy và đã bấm **Cho phép máy của con kết nối**. Wi-Fi khách (guest) thường chặn các máy thấy nhau |
+| `OGK-PhuHuynh.exe` báo "Chưa chạy được" (mã hỗ trợ 8770 hoặc 8443) | Bản demo hoặc server chạy bằng lệnh đang mở. Tắt nó rồi bấm **Thử lại** |
+| Vừa cài đè lên bản cũ, thấy hai biểu tượng OGK | Đăng xuất rồi đăng nhập lại tài khoản của con |
+| Máy phụ huynh có thêm mạng mới (VPN, máy ảo) sau khi tạo bộ cài | Tạo lại bộ cài để có đủ địa chỉ; máy đã cài xong thì không cần |
 | Agent mất kết nối sau khi chạy lại `gen_tls.py` | Chứng chỉ mới có SHA-256 mới — ghép đôi lại máy của trẻ với `--pin` mới |
-| Server không khởi động, báo thiếu khóa dữ liệu | Đặt lại `OGK_DATA_KEY` bằng chuỗi base64 đã lưu (mục 7.1) |
+| Server không khởi động, báo thiếu khóa dữ liệu | Đặt lại `OGK_DATA_KEY` bằng chuỗi base64 đã lưu (mục 7.2) |
 | Dashboard hiện "Tray bị tắt — đang tạm dừng áp luật" | Trên máy của trẻ, mở lại tray: `OGK.exe tray` hoặc khởi động lại máy |
 | Sau khi gỡ, máy không vào được mạng | Chạy lại `scripts\install_agent.ps1 -Uninstall`; nó khôi phục DNS gốc đã lưu |
 | Log ở đâu | Service: `%ProgramData%\OGK\agent.log`. Demo: ngay trong cửa sổ console |

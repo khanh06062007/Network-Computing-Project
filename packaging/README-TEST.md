@@ -6,7 +6,15 @@ Bản đóng gói: thư mục `dist\OGK\` (chép **cả thư mục**, không ch�
 1. Nhấp đúp `CHAY-DEMO.bat` một lần để tạo `.venv` và cài thư viện (xem [README](../README.md#chạy-thử-trong-3-bước)).
    Chỉ cần chạy thử thì dừng ở đây: demo từ mã nguồn giống hệt `OGK.exe demo`.
 2. Muốn có `OGK.exe` để chép sang máy khác: `powershell -ExecutionPolicy Bypass -File packaging\build.ps1`
-   (tự cài PyInstaller, mất vài phút) → `dist\OGK\OGK.exe`.
+   (tự cài PyInstaller, mất khoảng 10 phút) → các file sau trong `dist\`:
+
+   | File | Dùng để |
+   |---|---|
+   | `OGK-PhuHuynh.exe` | Đưa cho phụ huynh. Một file, đã chứa sẵn bộ cài cho máy của con |
+   | `CaiDat-OGK.exe` | Bộ cài máy của con; app phụ huynh tự chép nó ra khi bấm **Tạo bộ cài cho máy của con** |
+   | `OGK\OGK.exe` | Bản thư mục, dùng cho demo và các lệnh bên dưới |
+
+   Script in SHA-256 của hai file đầu để người nhận đối chiếu. Cách dùng: [HUONG-DAN.md mục 7.1](../docs/HUONG-DAN.md#71-cách-nhanh-hai-file-nhấp-đúp).
 
 ## 1. Thử nhanh (an toàn cho máy thật)
 

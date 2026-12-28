@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.x509.oid import NameOID
+from test_find_server import certs, https_server  # noqa: F401
 from websockets.sync.server import serve
 
 from ogk.agent.clock import TrustedClock
@@ -203,3 +204,45 @@ def test_ws_correct_pin_delivers(pki):
 
 def test_ws_wrong_pin_closes(pki):
     assert _ws_run(pki, "00" * 32) == []
+
+
+# --- tls_name: danh tính theo tên cố định, không theo IP ---
+
+def _named(tmp_path, certs, url, pin, name="ogk-server"):  # noqa: F811
+    store = LocalStore(tmp_path / f"{name}.db")
+    store.set("tls_pin", pin)
+    store.set("access_token", "bi-mat")
+    if name:
+        store.set("tls_name", name)
+    settings = AgentSettings(data=tmp_path, server_url=url, ca_path=certs[0] / "ca.pem")
+    return server_client(settings, store)
+
+
+def test_tls_name_connects_when_ip_not_in_cert(certs, tmp_path):  # noqa: F811
+    with https_server(certs[0]) as srv:
+        sc = _named(tmp_path, certs, srv.url, certs[1])
+        assert sc.request("POST", "/heartbeat", json={}).status_code == 200
+        assert sc.http.post("/token/refresh", json={}).status_code == 200  # mọi request, không chỉ request()
+        assert sc.ssl_context.check_hostname and sc.ssl_context.verify_mode == ssl.CERT_REQUIRED
+        with pytest.raises(httpx.ConnectError):  # thiết bị cũ: vẫn kiểm theo địa chỉ như trước
+            _named(tmp_path, certs, srv.url, certs[1], name=None).request("GET", "/x")
+
+
+def test_tls_name_wrong_pin_sends_no_token(certs, tmp_path):  # noqa: F811
+    with https_server(certs[0]) as srv:
+        with pytest.raises(PinMismatch):
+            _named(tmp_path, certs, srv.url, "00" * 32).request("POST", "/heartbeat", json={})
+        assert srv.seen == []  # vân tay kiểm ngay sau bắt tay TLS, trước byte HTTP đầu tiên
+
+
+@pytest.mark.parametrize("right_pin", [True, False])
+def test_tls_name_websocket_token_only_after_pin(certs, tmp_path, right_pin):  # noqa: F811
+    stop = threading.Event()
+    with https_server(certs[0]) as srv:
+        sc = _named(tmp_path, certs, srv.url, certs[1] if right_pin else "00" * 32)
+        t = WsCommandClient(srv.url.replace("https", "wss") + "/ws/device", token_provider=lambda: "bi-mat",
+                            on_command=print, stop=stop, ssl_context=sc.ssl_context, tls_name="ogk-server").start()
+        time.sleep(1)
+        stop.set()
+        t.join(3)
+        assert srv.seen == ([("/ws/device", "Bearer bi-mat")] if right_pin else [])

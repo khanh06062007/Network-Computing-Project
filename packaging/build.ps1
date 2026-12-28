@@ -1,4 +1,5 @@
-# Build dist\OGK\OGK.exe: powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+﻿# Build dist\OGK-PhuHuynh.exe (đưa cho phụ huynh): powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+# Thứ tự: OGK (thư mục, chạy trên máy con) → ogk-payload.zip → CaiDat-OGK.exe → OGK-PhuHuynh.exe (chứa sẵn bộ cài)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $py = Join-Path $root ".venv\Scripts\python.exe"
@@ -15,5 +16,13 @@ if (Test-Path $dist) {
     attrib -R "$dist\*" /S /D | Out-Null
     Remove-Item -Recurse -Force $dist
 }
-& $py -m PyInstaller --noconfirm --clean --distpath "$root\dist" --workpath "$env:TEMP\ogk-pyinstaller" "$PSScriptRoot\OGK.spec"
-exit $LASTEXITCODE
+function Build-Spec($name) {
+    & $py -m PyInstaller --noconfirm --distpath "$root\dist" --workpath "$env:TEMP\ogk-pyinstaller" "$PSScriptRoot\$name.spec"
+    if ($LASTEXITCODE -ne 0) { throw "Build $name lỗi" }
+}
+Build-Spec "OGK"
+& $py -c "import shutil, sys; shutil.make_archive(sys.argv[1], 'zip', sys.argv[2], 'OGK')" "$root\dist\ogk-payload" "$root\dist"
+if ($LASTEXITCODE -ne 0) { throw "Nén ogk-payload.zip lỗi" }
+Build-Spec "CaiDat-OGK"
+Build-Spec "OGK-PhuHuynh"
+Get-FileHash "$root\dist\OGK-PhuHuynh.exe", "$root\dist\CaiDat-OGK.exe" | Format-List Path, Hash

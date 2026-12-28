@@ -13,6 +13,8 @@ Khác với `OGK.exe demo`, cài thật sẽ **khóa màn hình thật, tắt �
 
 Tổng thời gian: khoảng 1 giờ cho phần cài, 1–2 giờ cho toàn bộ danh sách test.
 
+> **Cách cài nhanh (khuyên dùng):** làm Phần A, **chụp snapshot**, rồi dùng `OGK-PhuHuynh.exe` và `CaiDat-OGK.exe` ([tải ở trang phát hành](https://github.com/khanh06062007/Network-Computing-Project/releases/latest)) theo [HUONG-DAN.md mục 7.1](HUONG-DAN.md#71-cách-nhanh-hai-file-nhấp-đúp) thay cho Phần B và C. Xong thì kiểm tra như Phần C bước 5 (`OGK.exe` lúc này nằm ở `C:\Program Files\OGK`) và chuyển sang Phần D. Phần B và C bên dưới là cách thủ công, hữu ích khi muốn hiểu từng bước hoặc tìm lỗi.
+
 ---
 
 ## Phần A — Chuẩn bị máy ảo

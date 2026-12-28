@@ -1,6 +1,8 @@
 """CLI agent: `python -m ogk.agent enroll|run|status`."""
 import argparse
+import json
 import logging
+import os
 import shutil
 import subprocess
 import sys
@@ -9,12 +11,21 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import httpx
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
+
+from ogk.agent import discovery
 from ogk.agent.config import AgentSettings
 from ogk.agent.ipc import IpcServer, ensure_tray_token
 from ogk.agent.runner import build_agent, open_store, server_client, start_dns, stop_dns
+from ogk.agent.store import LocalStore
 from ogk.agent.tls import PinMismatch, normalize_pin
+from ogk.common.pairing import Bundle
 
 log = logging.getLogger("ogk.agent")
+
+FIND_TIMEOUT_SEC = 4.0
 
 
 def _launch_tray() -> subprocess.Popen | None:
@@ -28,6 +39,68 @@ def _launch_tray() -> subprocess.Popen | None:
         return None
 
 
+def _enroll_bundle(code: str, path: str, settings: AgentSettings, store: LocalStore) -> int:
+    """Ghép đôi bằng ghep-doi.json. Mã thoát: 0 xong, 2 gói hỏng/sai vân tay, 3 không thấy server, 4 mã sai, 5 quá nhiều lần.
+
+    Trạng thái mới nằm trong RAM + tệp .new, chỉ thay ghép đôi cũ khi server đã nhận mã.
+    """
+    from ogk.agent.winsys import machine_fingerprint
+    ca_new, pub_new = (p.with_name(p.name + ".new") for p in (settings.ca, settings.pubkey))
+    new = LocalStore(Path(":memory:"))
+    try:
+        try:
+            bundle = Bundle.load(path)
+            if not (isinstance(bundle.tls_name, str) and bundle.tls_name):
+                raise ValueError("thiếu tên server")
+            if not isinstance(load_pem_public_key(bundle.pubkey_pem.encode()), Ed25519PublicKey):
+                raise ValueError("khóa công khai sai loại")
+            ca_new.write_text(bundle.ca_pem, encoding="utf-8")
+            pub_new.write_text(bundle.pubkey_pem, encoding="utf-8")
+            new.set("tls_pin", bundle.pin)
+            new.set("tls_name", bundle.tls_name)
+            client = server_client(AgentSettings(data=settings.data, server_url=bundle.urls[0], ca_path=ca_new), new)
+        except (OSError, ValueError, httpx.InvalidURL):
+            log.debug("Gói ghép đôi lỗi", exc_info=True)
+            print("Tệp ghép đôi bị thiếu hoặc hỏng. Hãy tạo lại bộ cài trên máy của phụ huynh.")
+            return 2
+        errors: list[Exception] = []
+        url = discovery.find_server(client.ssl_context, bundle.pin, bundle.tls_name, bundle.urls,
+                                    timeout=FIND_TIMEOUT_SEC, errors=errors)
+        try:
+            if url is None:
+                raise next((e for e in errors if isinstance(e, PinMismatch)), httpx.ConnectError("không tìm thấy"))
+            client.http.base_url = url
+            d = client.enroll(code, machine_fingerprint())
+        except PinMismatch:
+            print("Bộ cài này không khớp với máy của phụ huynh. Hãy tạo lại bộ cài trên máy của phụ huynh.")
+            return 2
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status in (400, 422):
+                print("Mã ghép sai hoặc đã hết hạn. Hãy tạo mã mới trên trang quản lý của phụ huynh.")
+                return 4
+            if status == 429:
+                print("Đã thử quá nhiều lần. Hãy đợi 1 phút rồi thử lại.")
+                return 5
+            print(f"Máy của phụ huynh đang báo lỗi ({status}). Hãy mở lại ứng dụng OGK trên máy đó rồi thử lại.")
+            return 3
+        except httpx.TransportError:
+            print("Không tìm thấy máy của phụ huynh. Kiểm tra: hai máy cùng mạng, ứng dụng OGK đang mở và đã được "
+                  "cho phép kết nối; nếu vừa cài lại ứng dụng thì tạo lại bộ cài.")
+            return 3
+        os.replace(ca_new, settings.ca)
+        os.replace(pub_new, settings.pubkey)
+        for k in ("device_id", "child_id", "access_token", "refresh_token", "tls_pin", "tls_name"):
+            store.set(k, new.get(k))
+        store.set("server_urls", json.dumps(bundle.urls))
+        store.set("server_url", url)
+        print(f"Đã ghép đôi: thiết bị {d['device_id']}, trẻ {d['child_id']}")
+        return 0
+    finally:
+        ca_new.unlink(missing_ok=True)
+        pub_new.unlink(missing_ok=True)
+
+
 def main(argv=None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(prog="ogk.agent")
@@ -38,6 +111,7 @@ def main(argv=None) -> int:
     e.add_argument("--pubkey", help="khóa công khai ký chính sách (policy_signing.pub.pem)")
     e.add_argument("--ca", help="chứng chỉ CA của server (certs/ca.pem), chép vào thư mục dữ liệu")
     e.add_argument("--pin", help="vân tay SHA-256 (hex) chứng chỉ server, in ra bởi scripts/gen_tls.py")
+    e.add_argument("--bundle", help="tệp ghep-doi.json từ bộ cài (thay cho --server, --pubkey, --ca, --pin)")
     r = sub.add_parser("run", help="chạy agent ở chế độ console")
     r.add_argument("--no-lock", action="store_true", help="thử nghiệm: chỉ in thông báo, không khóa màn hình thật")
     r.add_argument("--dns", action="store_true", help="đổi DNS hệ thống về 127.0.0.1 / ::1 (cần quyền Admin)")
@@ -49,6 +123,9 @@ def main(argv=None) -> int:
     settings = AgentSettings(**({"server_url": a.server} if getattr(a, "server", None) else {}))
     store = open_store(settings)
 
+    if a.cmd == "enroll" and a.bundle:
+        return _enroll_bundle(a.code, a.bundle, settings, store)
+
     if a.cmd == "enroll":
         from ogk.agent.winsys import machine_fingerprint
         if a.pubkey:
@@ -59,6 +136,8 @@ def main(argv=None) -> int:
             print(f"Server dùng https:// nhưng chưa có chứng chỉ CA ({settings.ca}). "
                   "Chép certs\\ca.pem từ máy server rồi thêm --ca certs\\ca.pem vào lệnh enroll.")
             return 2
+        store.delete("tls_name")  # ghép kiểu này kiểm chứng chỉ theo địa chỉ trong URL
+        store.delete("server_urls")
         if a.pin:
             store.set("tls_pin", normalize_pin(a.pin))
         else:
