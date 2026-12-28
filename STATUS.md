@@ -13,7 +13,7 @@ Hợp đồng: [docs/plans/2026-12-28-04-dong-goi.md](docs/plans/2026-12-28-04-d
 | WP-I | Agent tự tìm server khi đổi IP | MERGED (chưa commit) |
 | WP-II | App phụ huynh `OGK-PhuHuynh.exe` | MERGED (chưa commit) |
 | WP-III | Bộ cài máy của con `CaiDat-OGK.exe` | MERGED (chưa commit) |
-| WP-IV | Build, chạy thử bản đóng gói, tài liệu | Build xong, 496 test pass, hai exe tự kiểm đạt. Còn: cài thật trên máy ảo |
+| WP-IV | Build, chạy thử bản đóng gói, tài liệu | Build xong, 498 test pass, hai exe tự kiểm đạt. Bản 1.0.1 đã cài và khởi động lại trên máy ảo Windows 11: service tự chạy, lọc DNS và lệnh +15 phút đạt. Chưa thử: đổi Wi-Fi thật, gỡ cài đặt |
 
 ## Đã xong (nhánh `features`)
 

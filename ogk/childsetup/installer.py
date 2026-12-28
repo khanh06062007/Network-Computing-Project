@@ -32,6 +32,7 @@ SVC = "OGKAgent"
 SVC_KEY = rf"SYSTEM\CurrentControlSet\Services\{SVC}"
 UNINSTALL_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\OGK"
 UNINSTALLER = "Go-OGK.exe"
+TASK = "OGK - bat lai khi khoi dong"
 STOPPED, RUNNING = 1, 4
 _NOT_INSTALLED = 1060  # ERROR_SERVICE_DOES_NOT_EXIST
 
@@ -81,6 +82,7 @@ _TOOLS = {
     "sc": SYS32 / "sc.exe",
     "icacls": SYS32 / "icacls.exe",
     "netsh": SYS32 / "netsh.exe",
+    "schtasks": SYS32 / "schtasks.exe",
     "powershell": SYS32 / "WindowsPowerShell" / "v1.0" / "powershell.exe",
 }
 
@@ -159,6 +161,7 @@ class Installer:
         with self._logging():
             log.info("Bắt đầu gỡ")
             try:
+                self._exec(["schtasks", "/delete", "/tn", TASK, "/f"])
                 self._stop(force=True)  # dịch vụ tự trả DNS khi dừng
                 self._fix_dns()
                 if self._state() is not None:
@@ -244,6 +247,7 @@ class Installer:
                         " Có bước trả lại như cũ chưa xong: hãy khởi động lại máy rồi chạy lại bộ cài.")
             raise InstallError(message) from exc
         self._extracted = False
+        self._add_task()
         self._rmtree(self._staging)
         self._rmtree(self._backup)
 
@@ -372,6 +376,22 @@ class Installer:
                 return
         raise InstallError("Phần mềm đã chép xong nhưng không khởi động được.")
 
+    def _add_task(self) -> None:
+        """Máy khởi động quá chậm thì Windows bỏ cuộc với dịch vụ và không thử lại (lỗi 7009): bật lại sau 3 và 8 phút.
+
+        Dịch vụ đang chạy thì lệnh start không làm gì. Tạo không được thì vẫn dùng bình thường nên chỉ ghi nhật ký.
+        """
+        script = (
+            f"$a = New-ScheduledTaskAction -Execute '{_TOOLS['sc']}' -Argument 'start {SVC}'; "
+            "$t = 3, 8 | % { $x = New-ScheduledTaskTrigger -AtStartup; $x.Delay = \"PT${_}M\"; $x }; "
+            "$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries; "
+            f"Register-ScheduledTask -TaskName '{TASK}' -Action $a -Trigger $t -Settings $s -User SYSTEM "
+            "-RunLevel Highest -Force -ErrorAction Stop | Out-Null")
+        try:
+            self._exec(["powershell", "-NoProfile", "-NonInteractive", "-Command", script])
+        except (OSError, subprocess.SubprocessError):
+            log.exception("Không tạo được tác vụ bật lại")
+
     def _image_path(self) -> str | None:
         try:
             with self._reg.OpenKey(self._reg.HKEY_LOCAL_MACHINE, SVC_KEY) as key:
@@ -457,7 +477,7 @@ class Installer:
         with reg.CreateKeyEx(reg.HKEY_LOCAL_MACHINE, UNINSTALL_KEY, 0, reg.KEY_SET_VALUE) as key:
             for name, value in {
                 "DisplayName": "OGK – Hỗ trợ sử dụng máy tính",
-                "DisplayVersion": "1.0.0",
+                "DisplayVersion": "1.0.1",
                 "Publisher": "Nhóm đồ án OGK",
                 "DisplayIcon": str(self.target / "OGK.exe"),
                 "InstallLocation": str(self.target),

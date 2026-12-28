@@ -6,7 +6,7 @@ from PyInstaller.utils.win32.versioninfo import (FixedFileInfo, StringFileInfo, 
                                                  VarStruct, VSVersionInfo)
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = (1, 0, 0, 0)
+VERSION = (1, 0, 1, 0)
 
 
 def icon(out_dir) -> str:

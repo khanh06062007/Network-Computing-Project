@@ -1,5 +1,7 @@
 """Các cửa sổ giao diện tkinter cho trẻ em."""
+import contextlib
 import queue
+import sys
 import threading
 import tkinter as tk
 from collections.abc import Callable
@@ -100,6 +102,9 @@ class TrayWindows:
     def _run_ui(self) -> None:
         root = tk.Tk()
         root.withdraw()
+        if getattr(sys, "frozen", False):  # icon OGK nhúng trong exe, thay lông vũ mặc định của Tk
+            with contextlib.suppress(tk.TclError):
+                root.iconbitmap(default=sys.executable)
         _apply_style(root)
         self._root = root
         self._ready.set()

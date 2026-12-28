@@ -112,11 +112,11 @@ class DnsProxy:
             bound_port = self.port
         else:
             # Trên Windows, cổng UDP ngẫu nhiên có thể rơi vào dải TCP excludedportrange (WinError 10013);
-            # bind TCP trước và thử lại tối đa 10 lần để tìm cổng rảnh cho cả UDP và TCP.
+            # bind TCP trước và thử lại (cổng cấp tuần tự, mỗi dải bị giữ rộng 100 cổng) để tìm cổng rảnh cho cả UDP và TCP.
             last_err: OSError | None = None
             udp = tcp = None
             bound_port = 0
-            for _ in range(10):
+            for _ in range(300):
                 cand_tcp = DNSServer(self._resolver, address=self.host, port=0, tcp=True, logger=logger)
                 cand_port = cand_tcp.server.server_address[1]
                 try:

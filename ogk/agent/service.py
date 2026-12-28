@@ -22,10 +22,8 @@ import servicemanager
 import win32service
 import win32serviceutil
 
-from ogk.agent import winsys
-from ogk.agent.config import AgentSettings
-from ogk.agent.ipc import IpcServer, ensure_tray_token
-from ogk.agent.runner import build_agent, open_store, start_dns, stop_dns
+# Không import phần còn lại của ogk ở đây: Windows bỏ cuộc (lỗi 7009, không thử lại) nếu service chưa báo lại trong
+# 30–45 giây, mà lúc máy vừa bật thì nạp httpx, pydantic… có thể lâu hơn thế. SvcDoRun mới nạp, sau khi đã báo.
 
 
 def _tray_pythonw() -> str:
@@ -64,6 +62,11 @@ class OGKAgentService(win32serviceutil.ServiceFramework):
         self.stop.set()
 
     def SvcDoRun(self):
+        from ogk.agent import winsys
+        from ogk.agent.config import AgentSettings
+        from ogk.agent.ipc import IpcServer, ensure_tray_token
+        from ogk.agent.runner import build_agent, open_store, start_dns, stop_dns
+
         settings = AgentSettings()
         settings.data.mkdir(parents=True, exist_ok=True)
         handler = logging.handlers.RotatingFileHandler(settings.data / "agent.log", maxBytes=1_000_000,

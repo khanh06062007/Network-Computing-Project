@@ -95,6 +95,7 @@ class FakeWindows:
         self.state = None  # None = chưa có service; 1 = dừng; 4 = chạy
         self.enroll_codes, self.fail_start, self.stuck, self.dns_stuck = [0], False, False, False
         self.netsh_broken = False
+        self.task = None  # tác vụ bật lại dịch vụ khi máy khởi động chậm
         self.on_enroll = lambda: None
         self.procs = []
 
@@ -149,7 +150,14 @@ class FakeWindows:
         self.log.append(f"{'chủ' if '/setowner' in a else 'icacls'} {Path(a[0]).name}")
         return 0, ""
 
+    def _schtasks(self, a):
+        self.task = False
+        return 0, ""
+
     def _powershell(self, a):
+        if "Register-ScheduledTask" in a[-1]:
+            self.task = self.state == 4  # chỉ tạo khi dịch vụ đã chạy
+            return 0, ""
         return 0, json.dumps([{"Name": "Wi-Fi", "InterfaceGuid": GUID}])
 
     def _netsh(self, a):
@@ -208,6 +216,17 @@ COMMON = ["chủ OGK", "icacls OGK", "chủ tray", "icacls tray", "enroll", "doh
 
 
 # --- cài ---
+
+def test_restart_task_added_on_success_only_and_removed_on_uninstall(pc):
+    pc.enroll_codes = [4, 0]
+    with pytest.raises(EnrollError):
+        pc.setup.install(CODE)
+    assert pc.task is None
+    pc.setup.install(CODE)
+    assert pc.task is True
+    pc.setup.uninstall()
+    assert pc.task is False
+
 
 def test_fresh_install_order_and_result(pc):
     steps = []

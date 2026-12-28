@@ -1,8 +1,15 @@
+import subprocess
 import sys
 
 import pytest
 
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows Service")
+
+
+def test_import_is_light_so_scm_does_not_time_out():
+    code = ("import sys, ogk.agent.service; "
+            "print([m for m in ('httpx', 'pydantic', 'websockets', 'cryptography', 'psutil') if m in sys.modules])")
+    assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.strip() == "[]"
 
 
 def test_service_class_importable():

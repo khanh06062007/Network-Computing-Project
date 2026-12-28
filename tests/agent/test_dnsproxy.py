@@ -38,7 +38,7 @@ def _start_upstream(resolver: BaseResolver, *, with_tcp: bool = False):
         udp.start_thread()
         return port, udp, None
     last_err: OSError | None = None
-    for _ in range(10):
+    for _ in range(300):
         tcp = DNSServer(resolver, address="127.0.0.1", port=0, tcp=True, logger=logger)
         port = tcp.server.server_address[1]
         try:
